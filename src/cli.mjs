@@ -272,6 +272,7 @@ const commands = {
       rows: [...ruleRows(ruleRuns), ...tokens.values()],
       turnRows: ruleRows(results('harness-turns')),
       connectorRuns: results('harness-connectors'),
+      savesRuns: results('harness-saves'),
       runs: { baseline: arm(flags.baseline), candidate: arm(flags.candidate) },
       pairs: flags.pairs ? readJsonl(flags.pairs) : [],
     };

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendRun } from '../src/history.mjs';
-import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, ewSeries, headlineTiles, lastEval, loadCharts, projectTokens, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
+import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, projectTokens, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
 
 const root = join(import.meta.dirname, '..');
 const cli = join(root, 'src', 'cli.mjs');
@@ -13,12 +13,12 @@ const day = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
 const rule = (id, d, metric, exceptions, checked = 1, over = {}) => ({ type: 'result', case: id, metric, trial: 1, value: checked ? exceptions / checked : null, status: checked ? 'ok' : 'unknown', checked, exempt: 0, waivers: 0, exceptions, at: day(d), track: 'interactive', harness: 'aaa', harnessAt: day(1), ...over });
 const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial: 1, value, status: value == null ? 'unknown' : 'ok' });
 
-test('the library holds twelve templates, each valid and on a known form and builder', () => {
+test('the library holds thirteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
-  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'exception-rate-by-type', 'rule-scorecard', 'token-weighted-outcome', 'token-spend-by-project', 'exception-dot-grid', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'saves-by-week', 'exception-rate-by-type', 'rule-scorecard', 'token-weighted-outcome', 'token-spend-by-project', 'exception-dot-grid', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
-  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles']);
+  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);
 });
 
@@ -133,7 +133,7 @@ test('the charts command lists templates and writes one page from history', () =
   appendRun(dir, { header: { runId: 'r1', suite: 'harness-rules', mode: 'replay', arm: 'nightly', startedAt: day(21), variant: {} }, results });
   const list = spawnSync('node', [cli, 'charts', '--list'], { encoding: 'utf8' });
   assert.equal(list.status, 0, list.stderr);
-  assert.equal(JSON.parse(list.stdout).length, 12);
+  assert.equal(JSON.parse(list.stdout).length, 13);
   const all = spawnSync('node', [cli, 'charts', '--history', dir, '--out', join(dir, 'all.html'), '--min', '1'], { encoding: 'utf8' });
   assert.equal(all.status, 0, all.stderr);
   const report = readFileSync(join(dir, 'all.html'), 'utf8');
@@ -268,4 +268,44 @@ test('the charts command draws the connector map from harness-connectors history
   assert.match(page, /Net tasks/);
   assert.match(page, /rows readable/);
   assert.match(page, /1 live/);
+});
+
+const week = (id, captured, used, sources) => [
+  { type: 'result', case: id, metric: 'used', trial: 1, value: used, status: 'ok', at: `${id}T00:00:00Z`, dims: { label: `Week of ${id}`, sources } },
+  { type: 'result', case: id, metric: 'captured', trial: 1, value: captured, status: 'ok', at: `${id}T00:00:00Z`, dims: { label: `Week of ${id}`, sources } },
+];
+
+test('saves by week reads the newest saves run, oldest week first, with each source and the used count', () => {
+  const runs = [
+    probeRun('s1', 20, week('2026-11-16', 9, 9, { Squirrel: 9 })),
+    probeRun('s2', 21, [...week('2026-11-23', 5, 1, { Manual: 1, Squirrel: 4 }), ...week('2026-11-16', 3, 0, { Manual: 0, Squirrel: 3 })]),
+  ];
+  const data = savesWeekly(runs);
+  assert.equal(data.at, day(21));
+  assert.deepEqual(data.sources, ['Manual', 'Squirrel']);
+  assert.deepEqual(data.weeks, [{ week: '2026-11-16', label: 'Week of 2026-11-16', captured: 3, used: 0, parts: [0, 3] }, { week: '2026-11-23', label: 'Week of 2026-11-23', captured: 5, used: 1, parts: [1, 4] }]);
+  assert.match(savesWeekly([]).missing, /no saves run/);
+});
+
+test('the week-bars form labels every week with its saves and its used count', () => {
+  const data = savesWeekly([probeRun('s1', 21, [...week('2026-11-16', 3, 0, { Manual: 0, Squirrel: 3 }), ...week('2026-11-23', 12, 2, { Manual: 2, Squirrel: 10 })])]);
+  const html = renderChart({ id: 'saves-by-week', title: 'Saves by week', question: 'Q?', form: 'week-bars', builder: 'saves-weekly' }, data);
+  for (const word of ['Manual', 'Squirrel', 'Used', '11-16', '11-23', '>12<', '>2<', '15 saves', '2 used']) assert.ok(html.includes(word), word);
+  assert.doesNotMatch(html, /NaN|undefined/);
+});
+
+test('the charts command draws saves by week from harness-saves history', async () => {
+  const { replay } = await import('../src/runners/replay.mjs');
+  const { loadSuites } = await import('../src/repo.mjs');
+  const { validateSuite } = await import('../src/schema.mjs');
+  const suite = loadSuites(root).map((s) => s.suite).find((s) => s.name === 'harness-saves');
+  assert.deepEqual(validateSuite(suite), []);
+  const results = replay({ suite, sessions: [{ id: '2026-11-23', at: '2026-11-23T00:00:00Z', captured: 71, used: 1, dims: { label: 'Week of Nov 23', sources: { Manual: 0, Squirrel: 71 } } }] });
+  assert.deepEqual(results.map((r) => [r.metric, r.value, r.dims.sources.Squirrel]), [['used', 1, 71], ['captured', 71, 71]]);
+  const dir = mkdtempSync(join(tmpdir(), 'charts-'));
+  appendRun(dir, { header: { runId: 's1', suite: 'harness-saves', mode: 'replay', arm: 'nightly', startedAt: day(24), variant: {} }, results });
+  const out = join(dir, 'saves.html');
+  const made = spawnSync('node', [cli, 'charts', 'saves-by-week', '--history', dir, '--out', out], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(readFileSync(out, 'utf8'), /71 saves/);
 });

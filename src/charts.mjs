@@ -186,7 +186,21 @@ export function connectorStatus(runs, { last = 30 }) {
   return { at: probes.at(-1)[0].at ?? runs.at(-1).header.startedAt, counts, groups: [...groups].map(([label, nodes]) => ({ label, nodes })) };
 }
 
+export function savesWeekly(runs) {
+  const last = runs.filter((r) => r.results.some((x) => x.metric === 'captured')).at(-1);
+  if (!last) return { missing: 'no saves run in history; export the harness-saves suite' };
+  const value = (id, metric) => last.results.find((x) => x.case === id && x.metric === metric)?.value ?? 0;
+  const rows = last.results.filter((x) => x.metric === 'captured').sort((a, b) => a.case.localeCompare(b.case));
+  const sources = [...new Set(rows.flatMap((r) => Object.keys(r.dims?.sources ?? {})))].sort();
+  return {
+    at: last.header.startedAt,
+    sources,
+    weeks: rows.map((r) => ({ week: r.case, label: r.dims?.label ?? r.case, captured: r.value ?? 0, used: value(r.case, 'used'), parts: sources.map((s) => r.dims?.sources?.[s] ?? 0) })),
+  };
+}
+
 export const BUILDERS = {
+  'saves-weekly': (ctx) => savesWeekly(ctx.savesRuns ?? []),
   'connector-status': (ctx, p) => connectorStatus(ctx.connectorRuns, p),
   'last-eval': (ctx, p) => lastEval(ctx.rows, ctx.headers, p),
   'project-tokens': (ctx, p) => projectTokens(ctx.rows, p),
@@ -319,7 +333,33 @@ function statusMap({ at, counts, groups }) {
   return `<p class="when"><strong>${counts.live} live</strong>, ${counts.down} down, ${counts.unknown} unknown at ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p><svg viewBox="0 0 420 ${y}" role="img" aria-label="connector status map"><rect class="node hub" x="4" y="${hub - 18}" width="84" height="36" rx="6"/><text class="name" x="46" y="${hub + 4}" text-anchor="middle">Session</text>${drawn.map((g) => g.heading + g.nodes.map(node).join('')).join('')}</svg><p class="legend"><span>numbers give the order a session checks the sources; a dashed link is down, a dotted link was not checked</span></p>`;
 }
 
-export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap };
+const PART_FILL = ['var(--p1)', 'var(--p4)', 'var(--p2)', 'var(--p3)'];
+
+function weekBars({ sources, weeks }) {
+  const top = Math.max(1, ...weeks.map((w) => w.captured));
+  const step = 600 / Math.max(1, weeks.length);
+  const width = Math.min(30, (step - 8) / 1.5);
+  const thin = width / 2;
+  const scale = (v) => (v / top) * 150;
+  const bars = weeks.map((w, i) => {
+    const x = 40 + i * step + (step - width - thin - 2) / 2;
+    let y = 190;
+    const stack = w.parts.map((v, j) => {
+      const h = scale(v);
+      y -= h;
+      return h ? `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${h.toFixed(1)}" fill="${PART_FILL[j % PART_FILL.length]}"/>` : '';
+    }).join('');
+    const uh = scale(w.used);
+    const ux = x + width + 2;
+    return `${stack}<text x="${(x + width / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle">${w.captured}</text><rect x="${ux.toFixed(1)}" y="${(190 - uh).toFixed(1)}" width="${thin.toFixed(1)}" height="${uh.toFixed(1)}" fill="var(--s3)"/><text x="${(ux + thin / 2).toFixed(1)}" y="${(186 - uh).toFixed(1)}" text-anchor="middle" class="used">${w.used}</text><text x="${(x + (width + thin) / 2).toFixed(1)}" y="206" text-anchor="middle">${esc(w.week.slice(5))}</text>`;
+  }).join('');
+  const saves = sum(weeks, (w) => w.captured);
+  const used = sum(weeks, (w) => w.used);
+  const keys = sources.map((s, j) => `<span><i style="background:${PART_FILL[j % PART_FILL.length]}"></i>${esc(s)}</span>`).join('');
+  return `<p class="when"><strong>${saves} saves</strong>, ${used} used over ${weeks.length} weeks</p><p class="legend">${keys}<span><i style="background:var(--s3)"></i>Used</span><span>weeks start Monday; the thin bar counts saves a session linked that week</span></p><svg viewBox="0 0 660 215" role="img" aria-label="saves per week by source, with saves used"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${bars}</svg>`;
+}
+
+export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'week-bars': weekBars };
 
 export function validateChart(spec) {
   const errs = [];

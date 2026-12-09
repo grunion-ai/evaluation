@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "saves-by-week",
+  "title": "Saves by week",
+  "question": "How many saves came in each week, from which source, and how many did a session use?",
+  "form": "week-bars",
+  "builder": "saves-weekly",
+  "params": {},
+  "order": 1.7
+}

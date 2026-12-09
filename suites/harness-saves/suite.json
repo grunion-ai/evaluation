@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "harness-saves",
+  "kind": "regression",
+  "metrics": [
+    { "name": "used", "kind": "code", "scorer": "probe", "field": "used", "direction": "up", "unit": "count", "role": "target" },
+    { "name": "captured", "kind": "code", "scorer": "probe", "field": "captured", "direction": "up", "unit": "count", "role": "diagnostic" }
+  ]
+}

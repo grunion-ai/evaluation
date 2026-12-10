@@ -16,7 +16,7 @@ const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial:
 test('the library holds fourteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
   assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'rule-types', 'token-spend-by-project', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'rule-types', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
   assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);

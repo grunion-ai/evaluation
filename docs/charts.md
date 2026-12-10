@@ -49,7 +49,7 @@ node src/cli.mjs charts judge-agreement-matrix --pairs <labels.jsonl> --param ve
 
 ## The dashboard
 
-`charts` with no id draws the dashboard: every template whose spec does not say `"default": false`, in `order`. Today that is the last eval, the connector status map, rule types, token spend by project and the judge agreement matrix. The other nine stay in the library and draw when named.
+`charts` with no id draws the dashboard: every template whose spec does not say `"default": false`, in `order`. Today that is the last eval, rule types, the connector status map, token spend by project and the judge agreement matrix. The other nine stay in the library and draw when named.
 
 Rule types draws one band per rule type. Each band carries 50 dots for the units checked in the last 90 scored sessions, the weighted success rate with its path and its change over one half-life, and, for outcome, the tokens spent on sessions that missed their goal. Code and git rules (the untyped rules) show no rate: the band lists each break of the last seven days with its rule and the file or command that broke it.
 

@@ -18,7 +18,7 @@ node src/cli.mjs charts judge-agreement-matrix --pairs <labels.jsonl> --param ve
 | `id` | File name without `.json`, used on the command line |
 | `title` | Noun phrase shown above the chart |
 | `question` | The one question the chart answers, shown under the title |
-| `form` | How it is drawn: `findings`, `doughnut`, `line`, `stacked-bar`, `dot-grid`, `heat-grid`, `scorecard`, `tiles`, `case-grid`, `agreement-matrix`, `status-map`, `week-bars` |
+| `form` | How it is drawn: `findings`, `doughnut`, `line`, `stacked-bar`, `dot-grid`, `heat-grid`, `scorecard`, `tiles`, `case-grid`, `agreement-matrix`, `status-map`, `type-board`, `week-bars` |
 | `builder` | Which function in `src/charts.mjs` turns history rows into the data the form draws |
 | `params` | Arguments for the builder: `metrics`, `track`, `metric`, `last`, field paths |
 | `order` | Position on the page; lower comes first, and the first chart spans the page width |
@@ -35,7 +35,8 @@ node src/cli.mjs charts judge-agreement-matrix --pairs <labels.jsonl> --param ve
 | `last-eval` | findings | The newest `harness-rules` run, each rule type against the eval before it |
 | `connector-status-map` | status-map | The newest `harness-connectors` run: one node per source with its state, its detail and its count over the last 30 runs |
 | `saves-by-week` | week-bars | The newest `harness-saves` run: one bar per week stacked by save source, with a thin bar for the saves a session used that week |
-| `token-spend-by-project` | doughnut | The last 90 sessions: `tokens`, outcome and `dims.project` |
+| `rule-types` | type-board | `harness-rules` rows per rule type, the `tokens` metric, and the `harness-work` breaks of the last `days` days |
+| `token-spend-by-project` | doughnut | The last 90 `harness-work` sessions: tokens split by `dims.projects`, with outcome from `harness-rules`; older history falls back to `dims.project` |
 | `token-weighted-outcome` | line | `harness-rules` outcome rows and the `tokens` metric |
 | `exception-rate-by-type` | line | `harness-rules` rows for each rule type |
 | `weekly-tokens-by-outcome` | stacked-bar | `harness-rules` outcome rows and the `tokens` metric |
@@ -48,7 +49,11 @@ node src/cli.mjs charts judge-agreement-matrix --pairs <labels.jsonl> --param ve
 
 ## The dashboard
 
-`charts` with no id draws the dashboard: every template whose spec does not say `"default": false`, in `order`. Today that is the last eval, the connector status map, saves by week, exception rate by rule type, the rule scorecard, token-weighted outcome, token spend by project, the exception dot grid and the judge agreement matrix. The other four stay in the library and draw when named.
+`charts` with no id draws the dashboard: every template whose spec does not say `"default": false`, in `order`. Today that is the last eval, the connector status map, rule types, token spend by project and the judge agreement matrix. The other nine stay in the library and draw when named.
+
+Rule types draws one band per rule type. Each band carries 50 dots for the units checked in the last 90 scored sessions, the weighted success rate with its path and its change over one half-life, and, for outcome, the tokens spent on sessions that missed their goal. Code and git rules (the untyped rules) show no rate: the band lists each break of the last seven days with its rule and the file or command that broke it.
+
+Token spend by project reads the `harness-work` suite. A session started in the harness home repo often changes another repo, so the folder it started in is a poor label. The harness counts each file edit and each commit, push or pull request a session makes, maps its path to a repo through the harness repo map, and splits the session's tokens across those repos by count. A session that changed no repo takes the area from its session-log tags (a repo name first, then areas such as email or finance, then routines), and anything left is `other`. `dims.basis` records which rule placed it, and the chart reports the token share each rule placed.
 
 The connector status map reads the `harness-connectors` suite. The harness probes each source a session checks for a detail Kyle left out (Net tasks, Saves, the session log, each mail account, texts) and replays one row per source: `live` true, false or absent, with `dims.label`, `dims.group`, `dims.order` and `dims.detail`. The `probe` scorer keeps `at` and `dims` on the result. A source with no `live` value draws as unknown, never as down.
 

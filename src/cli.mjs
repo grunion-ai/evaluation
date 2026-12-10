@@ -273,6 +273,7 @@ const commands = {
       turnRows: ruleRows(results('harness-turns')),
       connectorRuns: results('harness-connectors'),
       savesRuns: results('harness-saves'),
+      workRows: results('harness-work').flatMap((r) => r.results),
       runs: { baseline: arm(flags.baseline), candidate: arm(flags.candidate) },
       pairs: flags.pairs ? readJsonl(flags.pairs) : [],
     };

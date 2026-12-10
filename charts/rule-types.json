@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "rule-types",
+  "title": "Rule types",
+  "question": "How often does each rule type hold, what did its misses cost, and which code and git rules broke this week?",
+  "form": "type-board",
+  "builder": "type-board",
+  "params": {
+    "metrics": [
+      "outcome",
+      "response",
+      "log",
+      "untyped"
+    ],
+    "track": "interactive",
+    "days": 7
+  },
+  "order": 1.2
+}

@@ -6,5 +6,5 @@
   "form": "line",
   "builder": "token-weighted-outcome",
   "params": {},
-  "order": 4
+  "default": false
 }

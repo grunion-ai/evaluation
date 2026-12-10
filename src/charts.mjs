@@ -232,7 +232,7 @@ function line({ series, unit }) {
   const lines = series.map((s, i) => (s.points.length ? `<g transform="translate(40 10)"><polyline fill="none" stroke="${SERIES[i % 4]}" stroke-width="2" stroke-dasharray="${DASH[i % 4]}" points="${polyline(s.points.map((p) => p.value), { w: W, h: H, top })}"/></g>` : '')).join('');
   const first = drawn[0].points[0].at?.slice(0, 10) ?? '';
   const last = drawn[0].points.at(-1).at?.slice(0, 10) ?? '';
-  return `${legend(series.map((s) => `${s.name} ${pct(s.points.at(-1)?.value ?? null)}`))}<svg viewBox="0 0 660 215" role="img" aria-label="${esc(unit)} over sessions">${grid}${lines}<text x="40" y="208">${esc(first)}</text><text x="640" y="208" text-anchor="end">${esc(last)}</text></svg>`;
+  return `${legend(series.map((s) => `${s.name} ${pct(s.points.at(-1)?.value ?? null)}`))}<svg class="wide" viewBox="0 0 660 215" role="img" aria-label="${esc(unit)} over sessions">${grid}${lines}<text x="40" y="208">${esc(first)}</text><text x="640" y="208" text-anchor="end">${esc(last)}</text></svg>`;
 }
 
 const millions = (n) => `${Math.round(n / 1e5) / 10}M`;
@@ -243,12 +243,13 @@ function stackedBar({ bars, parts }) {
   const width = Math.min(28, step - 4);
   const every = Math.ceil(bars.length / 11);
   const labelled = (i) => i === bars.length - 1 || (i % every === 0 && bars.length - 1 - i >= every / 2);
+  const shown = bars.map((_, i) => i).filter(labelled);
   const rects = bars.map((b, i) => {
     const x = 40 + i * step + (step - width) / 2;
     const [a, c] = b.parts.map((v) => (v / top) * 170);
-    return `<rect x="${x.toFixed(1)}" y="${(190 - a).toFixed(1)}" width="${width.toFixed(1)}" height="${a.toFixed(1)}" fill="var(--s3)"/><rect x="${x.toFixed(1)}" y="${(188 - a - c).toFixed(1)}" width="${width.toFixed(1)}" height="${c.toFixed(1)}" fill="var(--s2)"/>${labelled(i) ? `<text x="${(x + width / 2).toFixed(1)}" y="206" text-anchor="middle">${esc(b.label)}</text>` : ''}`;
+    return `<rect x="${x.toFixed(1)}" y="${(190 - a).toFixed(1)}" width="${width.toFixed(1)}" height="${a.toFixed(1)}" fill="var(--s3)"/><rect x="${x.toFixed(1)}" y="${(188 - a - c).toFixed(1)}" width="${width.toFixed(1)}" height="${c.toFixed(1)}" fill="var(--s2)"/>${labelled(i) ? `<text${(shown.length - 1 - shown.indexOf(i)) % 2 === 1 ? ' class="alt"' : ''} x="${(x + width / 2).toFixed(1)}" y="206" text-anchor="middle">${esc(b.label)}</text>` : ''}`;
   }).join('');
-  return `<p class="legend"><span><i style="background:var(--s3)"></i>${esc(parts[0])}</span><span><i style="background:var(--s2)"></i>${esc(parts[1])}</span><span>tallest bar ${millions(top)}</span></p><svg viewBox="0 0 660 215" role="img" aria-label="tokens per week by outcome"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${rects}</svg>`;
+  return `<p class="legend"><span><i style="background:var(--s3)"></i>${esc(parts[0])}</span><span><i style="background:var(--s2)"></i>${esc(parts[1])}</span><span>tallest bar ${millions(top)}</span></p><svg class="wide" viewBox="0 0 660 215" role="img" aria-label="tokens per week by outcome"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${rects}</svg>`;
 }
 
 function dotGrid({ rows }) {
@@ -330,7 +331,7 @@ function statusMap({ at, counts, groups }) {
   });
   const hub = y / 2;
   const node = (n) => `<path class="link ${n.state}" stroke-dasharray="${STATE_DASH[n.state]}" d="M88 ${hub} C 112 ${hub}, 112 ${n.mid}, 136 ${n.mid}"/><rect class="node ${n.state}" stroke-dasharray="${STATE_DASH[n.state]}" x="136" y="${n.top}" width="280" height="${ROW - 8}" rx="6"/><text class="name" x="146" y="${n.top + 17}">${n.order < 99 ? `${n.order}. ` : ''}${esc(n.label)}</text><circle class="dot ${n.state}" cx="${n.state === 'unknown' ? 346 : 366}" cy="${n.top + 13}" r="4"/><text class="name" x="408" y="${n.top + 17}" text-anchor="end">${STATE_WORD[n.state]}</text><text x="146" y="${n.top + 33}">${esc(clip(n.detail, 46))}</text><text x="146" y="${n.top + 47}">live in ${n.live} of ${n.checks} checks</text>`;
-  return `<p class="when"><strong>${counts.live} live</strong>, ${counts.down} down, ${counts.unknown} unknown at ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p><svg viewBox="0 0 420 ${y}" role="img" aria-label="connector status map"><rect class="node hub" x="4" y="${hub - 18}" width="84" height="36" rx="6"/><text class="name" x="46" y="${hub + 4}" text-anchor="middle">Session</text>${drawn.map((g) => g.heading + g.nodes.map(node).join('')).join('')}</svg><p class="legend"><span>numbers give the order a session checks the sources; a dashed link is down, a dotted link was not checked</span></p>`;
+  return `<p class="when"><strong>${counts.live} live</strong>, ${counts.down} down, ${counts.unknown} unknown at ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p><div class="scroll"><svg class="map" viewBox="0 0 420 ${y}" role="img" aria-label="connector status map"><rect class="node hub" x="4" y="${hub - 18}" width="84" height="36" rx="6"/><text class="name" x="46" y="${hub + 4}" text-anchor="middle">Session</text>${drawn.map((g) => g.heading + g.nodes.map(node).join('')).join('')}</svg></div><p class="legend"><span>numbers give the order a session checks the sources; a dashed link is down, a dotted link was not checked</span></p>`;
 }
 
 const PART_FILL = ['var(--p1)', 'var(--p4)', 'var(--p2)', 'var(--p3)'];
@@ -356,7 +357,7 @@ function weekBars({ sources, weeks }) {
   const saves = sum(weeks, (w) => w.captured);
   const used = sum(weeks, (w) => w.used);
   const keys = sources.map((s, j) => `<span><i style="background:${PART_FILL[j % PART_FILL.length]}"></i>${esc(s)}</span>`).join('');
-  return `<p class="when"><strong>${saves} saves</strong>, ${used} used over ${weeks.length} weeks</p><p class="legend">${keys}<span><i style="background:var(--s3)"></i>Used</span><span>weeks start Monday; the thin bar counts saves a session linked that week</span></p><svg viewBox="0 0 660 215" role="img" aria-label="saves per week by source, with saves used"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${bars}</svg>`;
+  return `<p class="when"><strong>${saves} saves</strong>, ${used} used over ${weeks.length} weeks</p><p class="legend">${keys}<span><i style="background:var(--s3)"></i>Used</span><span>weeks start Monday; the thin bar counts saves a session linked that week</span></p><svg class="wide" viewBox="0 0 660 215" role="img" aria-label="saves per week by source, with saves used"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${bars}</svg>`;
 }
 
 export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'week-bars': weekBars };
@@ -378,49 +379,69 @@ export function renderChart(spec, data) {
   return `<section id="${esc(spec.id)}"><h2>${esc(spec.title)}</h2><p class="question">${esc(spec.question)}</p>${body}</section>`;
 }
 
-const STYLE = `:root{--bg:#fafaf8;--panel:#fff;--ink:#0c1b33;--ink2:#52514e;--line:#e1e0d9;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#898781;--p1:#2a78d6;--p2:#6250d6;--p3:#e87ba4;--p4:#eda100;--p5:#52514e;--p6:#85b7eb;--p7:#b4b2a9}
-@media (prefers-color-scheme: dark){:root{--bg:#0c1b33;--panel:#132444;--ink:#e0dcd4;--ink2:#b4b8c4;--line:#2a3a5c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#898781;--p1:#3987e5;--p2:#9085e9;--p3:#d55181;--p4:#c98500;--p5:#c3c2b7;--p6:#85b7eb;--p7:#5f5e5a}}
-body{margin:0;padding:32px 16px;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
-main{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
-h1{grid-column:1/-1;font-size:24px;margin:0}
-section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
-h2{font-size:16px;margin:0}
-.question,.legend,.muted,small,text{color:var(--ink2);font-size:12px}
-text{fill:var(--ink2)}
-.question{margin:2px 0 12px}
+const LIGHT = '--bg:#f1f0ea;--panel:#fbfaf6;--ink:#101214;--ink2:#55595c;--line:#dcdad2;--s1:#101214;--s2:#d9452b;--s3:#5167ff;--s4:#8d9093;--p1:#5167ff;--p2:#d9452b;--p3:#8f9bff;--p4:#101214;--p5:#8d9093;--p6:#2b3bb8;--p7:#f2a58e';
+const DARK = '--bg:#101214;--panel:#191c1f;--ink:#f1f0ea;--ink2:#a9acae;--line:#343739;--s1:#f1f0ea;--s2:#ff7a59;--s3:#7f90ff;--s4:#6c7073;--p1:#7f90ff;--p2:#ff7a59;--p3:#c7cfff;--p4:#f1f0ea;--p5:#6c7073;--p6:#3d50e0;--p7:#f2a58e';
+
+const STYLE = `:root{color-scheme:light dark;${LIGHT}}
+:root[data-theme=light]{color-scheme:light}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){${DARK}}}
+:root[data-theme=dark]{color-scheme:dark;${DARK}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Manrope,"Manrope Fallback",Arial,Helvetica,sans-serif;overflow-x:clip;padding-block:24px 56px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header,main{max-width:1240px;margin:0 auto}
+header{display:grid;gap:6px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;letter-spacing:-.02em;color:var(--ink)}
+.fish{width:26px;height:26px;color:var(--ink)}
+h1{font-size:clamp(32px,4vw + 12px,52px);line-height:1.05;letter-spacing:-.035em;font-weight:800;margin:10px 0 0}
+.built{color:var(--ink2);margin:0;font-size:14px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;overflow-x:auto}
+section:first-of-type{grid-column:1/-1}
+h2{font-size:19px;line-height:1.2;letter-spacing:-.02em;font-weight:800;margin:0}
+.question,.legend,.muted,small{color:var(--ink2);font-size:13px}
+text{fill:var(--ink2);font-size:12px;font-family:inherit}
+svg.wide text{font-size:15px}
+.question{margin:4px 0 14px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0}
-.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i{width:10px;height:10px;border-radius:2px}
-svg{max-width:100%}
+svg{max-width:100%;overflow:visible}
+.scroll{overflow-x:auto}
 .rule{stroke:var(--line)}
 .empty{color:var(--ink2);padding:32px 0;text-align:center}
-.row{display:grid;grid-template-columns:72px 1fr;gap:4px 10px;align-items:center;margin-bottom:8px}
-.row span:last-child{grid-column:2;font-size:12px;color:var(--ink2)}
+.row{display:grid;grid-template-columns:72px 1fr;gap:4px 10px;align-items:center;margin-bottom:10px}
+.row span:last-child{grid-column:2;font-size:13px;color:var(--ink2)}
 .dots{display:flex;flex-wrap:wrap;gap:2px}
 .dots b{width:8px;height:8px;border-radius:50%}
 .kept{background:var(--s3)}.hit{background:var(--s2)}
 table{border-collapse:separate;border-spacing:3px;width:100%}
-th{font-weight:500;text-align:left;font-size:12px;color:var(--ink2)}
-.grid td{text-align:center;padding:8px 4px;border-radius:4px}
+th{font-weight:500;text-align:left;font-size:13px;color:var(--ink2)}
+.grid td{text-align:center;padding:8px 4px;border-radius:4px;font-variant-numeric:tabular-nums}
 .agree{background:color-mix(in srgb,var(--s3) 35%,transparent)}.split{background:color-mix(in srgb,var(--s2) 45%,transparent)}
-.num{font-variant-numeric:tabular-nums;font-size:18px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.num{font-variant-numeric:tabular-nums;font-size:20px;font-weight:800;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:8px}
 .tiles div{background:var(--bg);border-radius:8px;padding:10px 12px}
-.tiles span{display:block;font-size:12px;color:var(--ink2)}
-.tiles strong{font-size:24px;font-weight:500}
+.tiles span{display:block;font-size:13px;color:var(--ink2)}
+.tiles strong{font-size:26px;font-weight:800}
 .when{margin:0 0 8px}
+.when strong{font-weight:800}
 .improved td:last-child{color:var(--s3)}.worse td:last-child{color:var(--s2)}
 .ring{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-.big{font-size:18px;fill:var(--ink)}
-.spend{flex:1;min-width:260px;font-size:12px;font-variant-numeric:tabular-nums}
+.big{font-size:18px;fill:var(--ink);font-weight:800}
+.spend{flex:1;min-width:260px;font-size:13px;font-variant-numeric:tabular-nums}
 .spend td{text-align:right}
 .spend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .link{fill:none;stroke-width:1.5}.node{fill:var(--bg);stroke-width:1.5}.hub{stroke:var(--ink2)}
 .link.live,.node.live{stroke:var(--s3)}.link.down,.node.down{stroke:var(--s2)}.link.unknown,.node.unknown{stroke:var(--s4)}
 .dot.live{fill:var(--s3)}.dot.down{fill:var(--s2)}.dot.unknown{fill:var(--s4)}
 text.name{fill:var(--ink);font-size:13px;font-weight:500}
-section:first-of-type{grid-column:1/-1}`;
+svg.map{min-width:400px}
+@media (max-width:600px){svg.wide text{font-size:24px}svg.wide text.alt{display:none}section{padding:14px}.spend{min-width:0;display:block;overflow-x:auto}.num{font-size:17px}h2{font-size:18px}}`;
 
-export function renderPage(items, { title }) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body><main><h1>${esc(title)}</h1>${items.map(({ spec, data }) => renderChart(spec, data)).join('')}</main></body></html>\n`;
+const FISH = 'M7466 7694 c-227 -42 -596 -156 -821 -254 -427 -186 -893 -477 -1282 -802 l-101 -85 -64 13 c-183 38 -539 51 -698 25 -201 -32 -304 -85 -304 -154 0 -29 10 -46 63 -103 123 -131 197 -282 220 -449 16 -110 16 -108 -42 -177 -262 -310 -583 -747 -937 -1278 -220 -330 -239 -344 -518 -380 -296 -38 -480 -77 -659 -142 -127 -46 -173 -112 -120 -173 16 -19 64 -40 185 -81 324 -108 475 -180 527 -249 58 -75 130 -311 176 -575 23 -138 39 -173 82 -191 23 -10 35 -9 63 4 29 14 42 34 93 139 100 209 177 441 220 663 12 61 27 134 32 162 l10 53 72 21 c649 190 1193 453 1887 915 1103 732 1820 1570 2125 2480 69 208 107 373 109 476 1 86 0 88 -32 120 -31 32 -35 33 -120 35 -48 1 -123 -5 -166 -13z m128 -236 c-59 -312 -227 -722 -428 -1045 -56 -90 -58 -93 -94 -93 -144 2 -317 69 -411 161 -132 131 -194 295 -207 549 l-7 126 111 52 c202 95 432 179 656 242 178 49 370 91 387 83 4 -1 1 -35 -7 -75z m-1315 -470 c6 -218 82 -431 204 -575 124 -146 251 -215 475 -259 23 -5 23 -5 -14 -57 -161 -226 -432 -515 -718 -766 -521 -459 -1282 -950 -1885 -1218 -251 -111 -518 -212 -601 -227 l-35 -6 25 17 c14 10 56 47 95 82 132 121 551 477 945 802 997 824 1316 1094 1532 1293 143 132 168 161 168 199 0 36 -46 77 -86 77 -36 0 -44 -6 -209 -155 -191 -174 -441 -385 -1195 -1011 -146 -121 -400 -332 -565 -469 -566 -470 -878 -747 -936 -832 -43 -62 -57 -108 -90 -303 -16 -96 -31 -182 -33 -190 -3 -8 -28 -100 -57 -203 l-53 -189 -28 112 c-83 342 -153 447 -369 553 -63 31 -160 71 -217 91 -57 19 -99 36 -95 39 24 15 263 60 433 82 107 13 218 30 245 36 76 17 164 68 222 126 29 29 134 176 235 326 776 1160 1312 1769 2042 2322 175 132 531 371 557 374 3 1 7 -31 8 -71z m-1310 -569 c64 -7 117 -13 118 -14 1 0 -71 -75 -160 -166 -90 -90 -188 -192 -219 -226 l-56 -62 -16 70 c-21 93 -83 224 -147 311 -28 38 -49 71 -47 74 22 21 359 29 527 13z M6855 7201 c-182 -84 -158 -339 38 -401 100 -31 226 45 257 154 26 95 -25 206 -114 247 -52 24 -130 24 -181 0z';
+
+const builtLine = (built) => (built ? `<p class="built">Built ${esc(new Date(built).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} ET</p>` : '');
+
+export function renderPage(items, { title, built = null }) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:viewport-fit-sides" content="cover"><title>${esc(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;800&display=swap" rel="stylesheet"><style>${STYLE}</style></head><body><header><div class="brand"><svg class="fish" viewBox="0 0 1024 1024" aria-hidden="true"><g transform="translate(0,1024) scale(0.1,-0.1)" fill="currentColor"><path d="${FISH}"/></g></svg>grunion</div><h1>${esc(title)}</h1>${builtLine(built)}</header><main>${items.map(({ spec, data }) => renderChart(spec, data)).join('')}</main></body></html>\n`;
 }

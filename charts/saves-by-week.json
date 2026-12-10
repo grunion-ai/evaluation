@@ -6,5 +6,6 @@
   "form": "week-bars",
   "builder": "saves-weekly",
   "params": {},
-  "order": 1.7
+  "order": 1.7,
+  "default": false
 }

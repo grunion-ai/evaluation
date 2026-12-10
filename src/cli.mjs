@@ -278,7 +278,7 @@ const commands = {
     };
     const given = Object.fromEntries((flags.param ?? []).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
     const opts = { halfLife: Number(flags['half-life']), min: Number(flags.min) };
-    const page = renderPage(picked.map((spec) => ({ spec, data: BUILDERS[spec.builder](ctx, { ...opts, ...spec.params, ...given }) })), { title: flags.title ?? 'Eval charts' });
+    const page = renderPage(picked.map((spec) => ({ spec, data: BUILDERS[spec.builder](ctx, { ...opts, ...spec.params, ...given }) })), { title: flags.title ?? 'Eval charts', built: new Date().toISOString() });
     if (!flags.out) fail('pass --out <file.html>');
     writeFileSync(flags.out, page);
     print({ file: flags.out, charts: picked.map((c) => c.id) });

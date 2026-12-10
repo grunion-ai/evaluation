@@ -16,7 +16,7 @@ const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial:
 test('the library holds thirteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
   assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'saves-by-week', 'exception-rate-by-type', 'rule-scorecard', 'token-weighted-outcome', 'token-spend-by-project', 'exception-dot-grid', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'exception-rate-by-type', 'rule-scorecard', 'token-weighted-outcome', 'token-spend-by-project', 'exception-dot-grid', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
   assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);
@@ -124,6 +124,25 @@ test('every form renders its data without NaN and escapes titles', () => {
   const page = renderPage([{ spec: spec('tiles'), data: { tiles: [] } }], { title: 'Run r1' });
   assert.match(page, /^<!doctype html>/);
   assert.match(page, /prefers-color-scheme: dark/);
+});
+
+test('the page wears the grunion.ai look and fits a phone', () => {
+  const page = renderPage([{ spec: { id: 'x', title: 'T', question: 'Q?', form: 'tiles', builder: 'headline-tiles' }, data: { tiles: [] } }], { title: 'Eval dashboard', built: '2026-12-14T12:00:00Z' });
+  for (const token of ['Manrope', '#101214', '#f1f0ea', '#5167ff', 'claude:viewport-fit-sides', 'env(safe-area-inset-left', 'minmax(min(100%,', ':root[data-theme=dark]', ':root:not([data-theme=light])']) assert.ok(page.includes(token), token);
+  assert.match(page, /<svg class="fish"[^>]*aria-hidden="true"/);
+  assert.match(page, /Built Dec 14, 7:00 AM ET/);
+  assert.match(page, /@media \(max-width:600px\)/);
+  assert.doesNotMatch(page, /\/\*/);
+});
+
+test('chart text stays readable on a phone: wide charts carry a class the phone styles enlarge, the map scrolls inside its card', () => {
+  const lineHtml = renderChart({ id: 'l', title: 'L', question: 'Q?', form: 'line', builder: 'weighted-lines' }, { unit: 'exception rate', series: [{ name: 'a', points: [{ index: 1, at: day(1), value: 0.2 }, { index: 2, at: day(2), value: 0.3 }] }] });
+  assert.match(lineHtml, /<svg class="wide"/);
+  const bars = { parts: ['Reached', 'Unreached'], bars: Array.from({ length: 12 }, (_, i) => ({ label: `w${i}`, parts: [1, 1] })) };
+  const barHtml = renderChart({ id: 'b', title: 'B', question: 'Q?', form: 'stacked-bar', builder: 'weekly-tokens' }, bars);
+  assert.ok((barHtml.match(/class="alt"/g) ?? []).length > 0);
+  const map = renderChart({ id: 'm', title: 'M', question: 'Q?', form: 'status-map', builder: 'connector-status' }, { at: day(1), counts: { live: 1, down: 0, unknown: 0 }, groups: [{ label: 'Net', nodes: [{ id: 'a', label: 'Tasks', order: 1, state: 'live', detail: 'ok', live: 1, checks: 1 }] }] });
+  assert.match(map, /<div class="scroll"><svg class="map"/);
 });
 
 test('the charts command lists templates and writes one page from history', () => {

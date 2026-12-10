@@ -266,8 +266,16 @@ function heatGrid({ rowLabels, colLabels, cells }) {
   return `<table class="grid">${head}${body}</table><p class="legend"><span>darker cell = higher exception rate; a cell under ${MIN_CELL} turns shows its count only</span></p>`;
 }
 
+const success = (v) => (v === null || v === undefined ? null : 1 - v);
+
 function scorecard({ rows }) {
-  return `<table class="card">${rows.map((r, i) => `<tr><th>${esc(r.label)}</th><td class="num">${pct(r.rate)}</td><td>${r.spark.length > 1 ? `<svg width="140" height="24" viewBox="0 0 140 24"><polyline fill="none" stroke="${SERIES[i % 4]}" stroke-width="1.5" points="${polyline(r.spark, { w: 140, h: 22, top: Math.max(...r.spark, 0.01) })}"/></svg>` : ''}</td></tr>`).join('')}</table><p class="legend"><span>exception rate now, with its path</span></p>`;
+  const path = (spark) => {
+    const ok = spark.map(success);
+    const lo = Math.min(...ok);
+    const span = Math.max(Math.max(...ok) - lo, 0.01);
+    return polyline(ok.map((v) => v - lo), { w: 140, h: 22, top: span });
+  };
+  return `<table class="card">${rows.map((r, i) => `<tr><th>${esc(r.label)}</th><td class="num">${pct(success(r.rate))}</td><td>${r.spark.length > 1 ? `<svg width="140" height="24" viewBox="0 0 140 24"><polyline fill="none" stroke="${SERIES[i % 4]}" stroke-width="1.5" points="${path(r.spark)}"/></svg>` : ''}</td></tr>`).join('')}</table><p class="legend"><span>success rate now, with its path; higher is better</span></p>`;
 }
 
 function tiles({ tiles: list }) {

@@ -328,3 +328,13 @@ test('the charts command draws saves by week from harness-saves history', async 
   assert.equal(made.status, 0, made.stderr);
   assert.match(readFileSync(out, 'utf8'), /71 saves/);
 });
+
+test('the scorecard reads as a success rate: one minus the exception rate, path included', () => {
+  const html = renderChart({ id: 's', title: 'S', question: 'Q?', form: 'scorecard', builder: 'rule-scorecard' }, { rows: [{ label: 'response', rate: 0.2, spark: [0.4, 0.2] }, { label: 'log', rate: null, spark: [] }] });
+  assert.match(html, /<td class="num">80%<\/td>/);
+  assert.match(html, /<td class="num">unknown<\/td>/);
+  assert.match(html, /success rate now, with its path; higher is better/);
+  assert.doesNotMatch(html, /exception rate now/);
+  const [first, last] = html.match(/points="([^"]+)"/)[1].split(' ').map((p) => Number(p.split(',')[1]));
+  assert.ok(last < first, 'a falling exception rate draws a rising success line');
+});

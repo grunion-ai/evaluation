@@ -14,5 +14,5 @@
     ],
     "track": "interactive"
   },
-  "order": 2
+  "default": false
 }

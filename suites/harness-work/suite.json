@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "name": "harness-work",
+  "kind": "regression",
+  "metrics": [
+    { "name": "tokens", "kind": "code", "scorer": "probe", "field": "tokens", "direction": "down", "unit": "tokens", "role": "target" }
+  ]
+}

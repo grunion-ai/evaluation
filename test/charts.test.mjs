@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendRun } from '../src/history.mjs';
-import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, projectTokens, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
+import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, projectTokens, typeBoard, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
 
 const root = join(import.meta.dirname, '..');
 const cli = join(root, 'src', 'cli.mjs');
@@ -13,12 +13,12 @@ const day = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
 const rule = (id, d, metric, exceptions, checked = 1, over = {}) => ({ type: 'result', case: id, metric, trial: 1, value: checked ? exceptions / checked : null, status: checked ? 'ok' : 'unknown', checked, exempt: 0, waivers: 0, exceptions, at: day(d), track: 'interactive', harness: 'aaa', harnessAt: day(1), ...over });
 const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial: 1, value, status: value == null ? 'unknown' : 'ok' });
 
-test('the library holds thirteen templates, each valid and on a known form and builder', () => {
+test('the library holds fourteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
-  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'connector-status-map', 'exception-rate-by-type', 'rule-scorecard', 'token-weighted-outcome', 'token-spend-by-project', 'exception-dot-grid', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'rule-types', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
-  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'week-bars']);
+  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);
 });
 
@@ -152,13 +152,13 @@ test('the charts command lists templates and writes one page from history', () =
   appendRun(dir, { header: { runId: 'r1', suite: 'harness-rules', mode: 'replay', arm: 'nightly', startedAt: day(21), variant: {} }, results });
   const list = spawnSync('node', [cli, 'charts', '--list'], { encoding: 'utf8' });
   assert.equal(list.status, 0, list.stderr);
-  assert.equal(JSON.parse(list.stdout).length, 13);
+  assert.equal(JSON.parse(list.stdout).length, 14);
   const all = spawnSync('node', [cli, 'charts', '--history', dir, '--out', join(dir, 'all.html'), '--min', '1'], { encoding: 'utf8' });
   assert.equal(all.status, 0, all.stderr);
   const report = readFileSync(join(dir, 'all.html'), 'utf8');
   assert.match(report, /Last eval/);
-  assert.ok(report.indexOf('Last eval') < report.indexOf('Exception rate by rule type'));
-  assert.doesNotMatch(report, /Headline tiles|Case by arm grid|Turn position by context size|Weekly tokens by outcome/);
+  assert.ok(report.indexOf('Last eval') < report.indexOf('Rule types'));
+  assert.doesNotMatch(report, /Headline tiles|Case by arm grid|Turn position by context size|Weekly tokens by outcome|Rule scorecard|Exception dot grid/);
   assert.doesNotMatch(report, /NaN|undefined/);
   const out = join(dir, 'page.html');
   const made = spawnSync('node', [cli, 'charts', 'token-weighted-outcome', 'exception-rate-by-type', 'turn-by-context-grid', '--history', dir, '--out', out, '--min', '1'], { encoding: 'utf8' });
@@ -337,4 +337,47 @@ test('the scorecard reads as a success rate: one minus the exception rate, path 
   assert.doesNotMatch(html, /exception rate now/);
   const [first, last] = html.match(/points="([^"]+)"/)[1].split(' ').map((p) => Number(p.split(',')[1]));
   assert.ok(last < first, 'a falling exception rate draws a rising success line');
+});
+
+const work = (id, d, projects, breaks = [], basis = 'writes') => ({ type: 'result', case: id, metric: 'tokens', trial: 1, value: Object.values(projects).reduce((a, b) => a + b, 0), status: 'ok', at: day(d), dims: { projects, basis, breaks } });
+
+test('token spend follows the repo each session changed, not the folder it started in', () => {
+  const rows = [rule('a', 1, 'outcome', 0, 1, { dims: { project: 'harness' } }), rule('b', 2, 'outcome', 1, 1, { dims: { project: 'harness' } }), tok('a', 1000), tok('b', 400)];
+  const data = projectTokens(rows, { last: 10 }, [work('a', 1, { weave: 600, harness: 400 }), work('b', 2, { email: 400 }, [], 'tag')]);
+  assert.equal(data.total, 1400);
+  assert.equal(data.sessions, 2);
+  assert.deepEqual(data.slices.map((s) => [s.label, s.tokens, s.reached, s.exception]), [['weave', 600, 600, 0], ['harness', 400, 400, 0], ['email', 400, 0, 400]]);
+  assert.deepEqual(data.basis, { writes: 1000, tag: 400, none: 0 });
+  const ring = renderChart({ id: 'p', title: 'P', question: 'Q?', form: 'doughnut', builder: 'project-tokens' }, data);
+  assert.match(ring, /71% placed by the files a session changed/);
+});
+
+test('the rule type board joins dots, success rate and token impact, and lists untyped breaks instead of a rate', () => {
+  const rows = [];
+  for (let i = 0; i < 12; i++) rows.push(rule(`s${i}`, 1 + i, 'outcome', i % 4 === 0 ? 1 : 0), tok(`s${i}`, 100), rule(`s${i}`, 1 + i, 'untyped', i === 3 ? 1 : 0, 2));
+  const breaks = [{ rule: 'inline-comments', name: 'Inline comment ban', at: day(12), what: 'charts.mjs' }, { rule: 'inline-comments', name: 'Inline comment ban', at: day(2), what: 'old.mjs' }];
+  const data = typeBoard(rows, [work('s11', 12, { harness: 100 }, breaks.slice(0, 1)), work('s1', 2, { harness: 100 }, breaks.slice(1))], { metrics: ['outcome', 'untyped'], track: 'interactive', halfLife: 4, min: 1, days: 7 });
+  const [outcome, untyped] = data.rows;
+  assert.equal(outcome.checked, 12);
+  assert.equal(outcome.exceptions, 3);
+  assert.ok(outcome.success > 0 && outcome.success < 1);
+  assert.deepEqual(outcome.tokens, { total: 1200, missed: 300 });
+  assert.equal(untyped.success, undefined);
+  assert.deepEqual(untyped.breaks.map((b) => b.what), ['charts.mjs']);
+  const html = renderChart({ id: 'rule-types', title: 'Rule types', question: 'Q?', form: 'type-board', builder: 'type-board' }, data);
+  assert.match(html, /Inline comment ban/);
+  assert.match(html, /charts\.mjs/);
+  assert.match(html, /25% of tokens/);
+  assert.equal((html.match(/class="pct"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /NaN|undefined/);
+});
+
+test('the work suite replays tokens with the repo split and the breaks', async () => {
+  const { replay } = await import('../src/runners/replay.mjs');
+  const { loadSuites } = await import('../src/repo.mjs');
+  const { validateSuite } = await import('../src/schema.mjs');
+  const suite = loadSuites(root).map((s) => s.suite).find((s) => s.name === 'harness-work');
+  assert.deepEqual(validateSuite(suite), []);
+  const [row] = replay({ suite, sessions: [{ id: 's1', at: day(1), tokens: 900, dims: { projects: { weave: 900 }, basis: 'writes', breaks: [] } }] });
+  assert.deepEqual([row.metric, row.value, row.dims.projects.weave], ['tokens', 900, 900]);
 });

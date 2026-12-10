@@ -147,7 +147,37 @@ export function lastEval(rows, headers, { metrics, track, halfLife, min }) {
 
 export const PROJECT_SLICES = 6;
 
-export function projectTokens(rows, { last = HALF_LIFE * 3, track }) {
+const outcomeOf = (r) => (!r?.checked ? 'unknown' : r.exceptions ? 'exception' : 'reached');
+const blank = (label) => ({ label, tokens: 0, sessions: 0, reached: 0, exception: 0, unknown: 0 });
+
+function rankSlices(by) {
+  const ranked = [...by.values()].sort((a, b) => b.tokens - a.tokens);
+  const rest = ranked.slice(PROJECT_SLICES);
+  const other = rest.reduce((a, s) => ({ label: 'other', tokens: a.tokens + s.tokens, sessions: a.sessions + s.sessions, reached: a.reached + s.reached, exception: a.exception + s.exception, unknown: a.unknown + s.unknown }), blank('other'));
+  return [...ranked.slice(0, PROJECT_SLICES), ...(rest.length ? [other] : [])];
+}
+
+function workTokens(rows, work, { last }) {
+  const outcome = new Map(rows.filter((r) => r.metric === 'outcome').map((r) => [r.case, r]));
+  const mine = work.filter((r) => r.value > 0 && Object.keys(r.dims?.projects ?? {}).length).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-last);
+  const by = new Map();
+  const basis = { writes: 0, tag: 0, none: 0 };
+  for (const r of mine) {
+    const state = outcomeOf(outcome.get(r.case));
+    basis[r.dims.basis in basis ? r.dims.basis : 'none'] += r.value;
+    for (const [label, spent] of Object.entries(r.dims.projects)) {
+      const s = by.get(label) ?? blank(label);
+      s.tokens += spent;
+      s.sessions += 1;
+      s[state] += spent;
+      by.set(label, s);
+    }
+  }
+  return { sessions: mine.length, total: sum(mine, (r) => r.value), slices: rankSlices(by), basis };
+}
+
+export function projectTokens(rows, { last = HALF_LIFE * 3, track }, work = []) {
+  if (work.some((r) => r.dims?.projects)) return workTokens(rows, work, { last });
   const tokens = tokenMap(rows);
   const mine = rows.filter((r) => r.metric === 'outcome' && r.checked !== undefined && tokens.has(r.case) && (!track || r.track === track)).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-last);
   if (!mine.length) return { missing: NO_TOKENS };
@@ -155,17 +185,46 @@ export function projectTokens(rows, { last = HALF_LIFE * 3, track }) {
   const by = new Map();
   for (const r of mine) {
     const label = r.dims?.project ?? 'unknown';
-    const s = by.get(label) ?? { label, tokens: 0, sessions: 0, reached: 0, exception: 0, unknown: 0 };
+    const s = by.get(label) ?? blank(label);
     const spent = tokens.get(r.case);
     s.tokens += spent;
     s.sessions += 1;
-    s[!r.checked ? 'unknown' : r.exceptions ? 'exception' : 'reached'] += spent;
+    s[outcomeOf(r)] += spent;
     by.set(label, s);
   }
-  const ranked = [...by.values()].sort((a, b) => b.tokens - a.tokens);
-  const rest = ranked.slice(PROJECT_SLICES);
-  const other = rest.reduce((a, s) => ({ label: 'other', tokens: a.tokens + s.tokens, sessions: a.sessions + s.sessions, reached: a.reached + s.reached, exception: a.exception + s.exception, unknown: a.unknown + s.unknown }), { label: 'other', tokens: 0, sessions: 0, reached: 0, exception: 0, unknown: 0 });
-  return { sessions: mine.length, total: sum(mine, (r) => tokens.get(r.case)), slices: [...ranked.slice(0, PROJECT_SLICES), ...(rest.length ? [other] : [])] };
+  return { sessions: mine.length, total: sum(mine, (r) => tokens.get(r.case)), slices: rankSlices(by) };
+}
+
+export const DOTS = 50;
+
+export function typeBoard(rows, work, { metrics, track, halfLife = HALF_LIFE, min, last = HALF_LIFE * 3, days = 7 }) {
+  const tokens = tokenMap(rows);
+  const newest = work.reduce((m, r) => (String(r.at) > m ? String(r.at) : m), '');
+  const from = newest ? new Date(Date.parse(newest) - days * 864e5).toISOString() : '';
+  return {
+    days,
+    last,
+    rows: metrics.map((label) => {
+      const mine = scored(rows, label, track);
+      const recent = mine.slice(-last);
+      const base = { label, sessions: recent.length, checked: sum(recent, (r) => r.checked), exceptions: sum(recent, (r) => r.exceptions), waivers: sum(recent, (r) => r.waivers) };
+      if (label === 'untyped') {
+        const breaks = work.filter((r) => String(r.at) >= from).flatMap((r) => r.dims?.breaks ?? []).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+        return { ...base, breaks };
+      }
+      const points = ewSeries(mine, { num: (r) => r.exceptions, den: (r) => r.checked, halfLife, min });
+      const now = points.at(-1)?.value;
+      const before = points.at(-1 - halfLife)?.value;
+      const spent = label === 'outcome' ? recent.filter((r) => tokens.has(r.case)) : [];
+      return {
+        ...base,
+        success: now === undefined ? null : round3(1 - now),
+        change: now === undefined || before === undefined ? null : round3(before - now),
+        spark: points.map((p) => round3(1 - p.value)),
+        ...(spent.length ? { tokens: { total: sum(spent, (r) => tokens.get(r.case)), missed: sum(spent.filter((r) => r.exceptions), (r) => tokens.get(r.case)) } } : {}),
+      };
+    }),
+  };
 }
 
 const probeState = (r) => (r.status !== 'ok' ? 'unknown' : r.value ? 'live' : 'down');
@@ -203,7 +262,8 @@ export const BUILDERS = {
   'saves-weekly': (ctx) => savesWeekly(ctx.savesRuns ?? []),
   'connector-status': (ctx, p) => connectorStatus(ctx.connectorRuns, p),
   'last-eval': (ctx, p) => lastEval(ctx.rows, ctx.headers, p),
-  'project-tokens': (ctx, p) => projectTokens(ctx.rows, p),
+  'project-tokens': (ctx, p) => projectTokens(ctx.rows, p, ctx.workRows ?? []),
+  'type-board': (ctx, p) => typeBoard(ctx.rows, ctx.workRows ?? [], p),
   'token-weighted-outcome': (ctx, p) => tokenWeightedOutcome(ctx.rows, p),
   'weighted-lines': (ctx, p) => weightedLines(ctx.rows, p),
   'weekly-tokens': (ctx, p) => weeklyTokens(ctx.rows, p),
@@ -303,7 +363,7 @@ function findings({ date, runId, basis, items }) {
 
 const RING = 2 * Math.PI;
 
-function doughnut({ slices, total, sessions }) {
+function doughnut({ slices, total, sessions, basis }) {
   let turn = 0;
   const arc = (r, share, colour, width) => {
     const c = RING * r;
@@ -316,7 +376,56 @@ function doughnut({ slices, total, sessions }) {
   const inner = slices.flatMap((s) => [['reached', 'var(--s3)'], ['exception', 'var(--s2)'], ['unknown', 'var(--line)']].map(([k, colour]) => arc(48, s[k] / total, colour, 10))).join('');
   const share = (v, of) => (of ? `${Math.round((v / of) * 100)}%` : '0%');
   const rows = slices.map((s, i) => `<tr><th><i style="background:var(--p${(i % 7) + 1})"></i>${esc(s.label)}</th><td>${millions(s.tokens)}</td><td>${share(s.tokens, total)}</td><td>${share(s.reached, s.tokens)}</td><td>${share(s.exception, s.tokens)}</td><td>${share(s.unknown, s.tokens)}</td></tr>`).join('');
-  return `<div class="ring"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="token spend by project">${outer}${inner}<text x="90" y="88" text-anchor="middle" class="big">${millions(total)}</text><text x="90" y="104" text-anchor="middle">${sessions} sessions</text></svg><table class="spend"><tr><th>Project</th><th>Tokens</th><th>Share</th><th>Reached</th><th>Exception</th><th>Unknown</th></tr>${rows}</table></div><p class="legend"><span><i style="background:var(--s3)"></i>Reached</span><span><i style="background:var(--s2)"></i>Exception</span><span><i style="background:var(--line)"></i>Unknown</span><span>inner ring splits each project's tokens by outcome</span></p>`;
+  return `<div class="ring"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="token spend by project">${outer}${inner}<text x="90" y="88" text-anchor="middle" class="big">${millions(total)}</text><text x="90" y="104" text-anchor="middle">${sessions} sessions</text></svg><table class="spend"><tr><th>Project</th><th>Tokens</th><th>Share</th><th>Reached</th><th>Exception</th><th>Unknown</th></tr>${rows}</table></div><p class="legend"><span><i style="background:var(--s3)"></i>Reached</span><span><i style="background:var(--s2)"></i>Exception</span><span><i style="background:var(--line)"></i>Unknown</span><span>inner ring splits each project's tokens by outcome</span></p>${basis ? `<p class="legend"><span>${share(basis.writes, total)} placed by the files a session changed, ${share(basis.tag, total)} by its session-log tag, ${share(basis.none, total)} unplaced</span></p>` : ''}`;
+}
+
+const TYPE_NAMES = {
+  response: ['Response', 'chat replies kept to the response rule'],
+  outcome: ['Outcome', 'sessions that reached their goal'],
+  log: ['Session log', 'sessions logged to Net'],
+  untyped: ['Code and git rules', 'inline comment ban, checkout hygiene, GitHub account pin'],
+};
+const shortDay = (at) => new Date(at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+const BREAKS_SHOWN = 6;
+
+function dotsOf(r) {
+  if (!r.checked) return '<p class="muted">nothing checked</p>';
+  const hits = r.exceptions ? Math.max(1, Math.round((r.exceptions / r.checked) * DOTS)) : 0;
+  return `<div class="dots" role="img" aria-label="${r.exceptions} exceptions in ${r.checked} checked">${Array.from({ length: DOTS }, (_, i) => `<b class="${i < hits ? 'hit' : 'kept'}"></b>`).join('')}</div>`;
+}
+
+function spark(values) {
+  if (values.length < 2) return '';
+  const lo = Math.min(...values);
+  const span = Math.max(Math.max(...values) - lo, 0.01);
+  return `<svg width="120" height="28" viewBox="0 0 120 28" aria-hidden="true"><polyline fill="none" stroke="var(--s3)" stroke-width="1.5" points="${polyline(values.map((v) => v - lo), { w: 120, h: 24, top: span })}"/></svg>`;
+}
+
+function rateCell(r) {
+  const moved = r.change === null ? 'no earlier rate' : r.change === 0 ? 'flat' : `${r.change > 0 ? 'up' : 'down'} ${points(r.change)}`;
+  return `<div class="rate"><span class="pct">${pct(r.success)}</span><span class="muted">success, ${moved}</span>${spark(r.spark)}</div>`;
+}
+
+function impactCell(r) {
+  if (!r.tokens) return '<div class="impact muted">no token cost measured</div>';
+  const share = r.tokens.total ? Math.round((r.tokens.missed / r.tokens.total) * 100) : 0;
+  return `<div class="impact"><strong>${millions(r.tokens.missed)}</strong><span class="muted">on sessions that missed their goal, ${share}% of tokens</span></div>`;
+}
+
+function breaksCell(r, days) {
+  if (!r.breaks.length) return `<div class="breaks muted">no breaks in ${days} days</div>`;
+  const items = r.breaks.slice(0, BREAKS_SHOWN).map((b) => `<li><span class="when">${esc(shortDay(b.at))}</span><span>${esc(b.name ?? b.rule)}</span><code>${esc(b.what)}</code></li>`).join('');
+  const more = r.breaks.length > BREAKS_SHOWN ? `<li class="muted">${r.breaks.length - BREAKS_SHOWN} more</li>` : '';
+  return `<div class="breaks"><strong>${r.breaks.length} break${r.breaks.length === 1 ? '' : 's'} in ${days} days</strong><ul>${items}${more}</ul></div>`;
+}
+
+function typeBoardForm({ rows, days, last }) {
+  return `<div class="board">${rows.map((r) => {
+    const [name, about] = TYPE_NAMES[r.label] ?? [r.label, ''];
+    const count = `${r.exceptions} of ${r.checked} broke${r.waivers ? `, ${r.waivers} waived` : ''}`;
+    const tail = r.label === 'untyped' ? breaksCell(r, days) : rateCell(r) + impactCell(r);
+    return `<div class="band${r.label === 'untyped' ? ' listed' : ''}"><div class="name"><h3>${esc(name)}</h3><span class="muted">${esc(about)}</span></div><div class="units">${dotsOf(r)}<span class="muted">${count}</span></div>${tail}</div>`;
+  }).join('')}</div><p class="legend"><span><i style="background:var(--s3)"></i>Kept</span><span><i style="background:var(--s2)"></i>Exception</span><span>one dot is 2% of the units checked in the last ${last} scored sessions; success is the weighted rate</span></p>`;
 }
 
 const STATE_WORD = { live: 'Live', down: 'Down', unknown: 'Unknown' };
@@ -368,7 +477,7 @@ function weekBars({ sources, weeks }) {
   return `<p class="when"><strong>${saves} saves</strong>, ${used} used over ${weeks.length} weeks</p><p class="legend">${keys}<span><i style="background:var(--s3)"></i>Used</span><span>weeks start Monday; the thin bar counts saves a session linked that week</span></p><svg class="wide" viewBox="0 0 660 215" role="img" aria-label="saves per week by source, with saves used"><line x1="40" x2="640" y1="190" y2="190" class="rule"/>${bars}</svg>`;
 }
 
-export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'week-bars': weekBars };
+export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'type-board': typeBoardForm, 'week-bars': weekBars };
 
 export function validateChart(spec) {
   const errs = [];
@@ -443,6 +552,21 @@ th{font-weight:500;text-align:left;font-size:13px;color:var(--ink2)}
 .link.live,.node.live{stroke:var(--s3)}.link.down,.node.down{stroke:var(--s2)}.link.unknown,.node.unknown{stroke:var(--s4)}
 .dot.live{fill:var(--s3)}.dot.down{fill:var(--s2)}.dot.unknown{fill:var(--s4)}
 text.name{fill:var(--ink);font-size:13px;font-weight:500}
+#rule-types{grid-column:1/-1}
+.board{display:grid;gap:0;container-type:inline-size}
+.band{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,190px) minmax(0,200px);gap:8px 20px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.band:first-child{border-top:0}
+.band.listed{grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,410px)}
+.name h3{font-size:16px;font-weight:800;letter-spacing:-.01em;margin:0}
+.name span,.units>span,.rate span.muted,.impact span{display:block;font-size:13px}
+.units .dots{display:grid;grid-template-columns:repeat(25,8px);gap:3px;margin-bottom:6px}
+.rate .pct{display:block;font-size:30px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.impact strong{display:block;font-size:22px;font-weight:800;color:var(--s2)}
+.breaks ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;font-size:13px}
+.breaks li{display:grid;grid-template-columns:48px max-content minmax(0,1fr);gap:10px;align-items:baseline}
+.breaks code{font-size:12px;overflow-wrap:anywhere;color:var(--ink2)}
+.breaks .when{color:var(--ink2);white-space:nowrap}
+@container (max-width:760px){.band,.band.listed{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.band .name{grid-column:1/-1}.band .units{grid-column:1/-1}.band.listed .breaks{grid-column:1/-1}}
 svg.map{min-width:400px}
 @media (max-width:600px){svg.wide text{font-size:24px}svg.wide text.alt{display:none}section{padding:14px}.spend{min-width:0;display:block;overflow-x:auto}.num{font-size:17px}h2{font-size:18px}}`;
 

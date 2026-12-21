@@ -129,6 +129,7 @@ test('every form renders its data without NaN and escapes titles', () => {
 test('the page wears the grunion.ai look and fits a phone', () => {
   const page = renderPage([{ spec: { id: 'x', title: 'T', question: 'Q?', form: 'tiles', builder: 'headline-tiles' }, data: { tiles: [] } }], { title: 'Eval dashboard', built: '2026-12-14T12:00:00Z' });
   for (const token of ['Manrope', '#101214', '#f1f0ea', '#5167ff', 'claude:viewport-fit-sides', 'env(safe-area-inset-left', 'minmax(min(100%,', ':root[data-theme=dark]', ':root:not([data-theme=light])']) assert.ok(page.includes(token), token);
+  assert.match(page, /M7466 7694[^"]+ 230 181[^"]+ M6855 7201/);
   assert.match(page, /<svg class="fish"[^>]*aria-hidden="true"/);
   assert.match(page, /Built Dec 14, 7:00 AM ET/);
   assert.match(page, /@media \(max-width:600px\)/);

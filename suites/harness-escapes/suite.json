@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "name": "harness-escapes",
+  "kind": "regression",
+  "metrics": [
+    { "name": "held", "kind": "code", "scorer": "probe", "field": "held", "direction": "up", "unit": "rate", "role": "target" }
+  ]
+}

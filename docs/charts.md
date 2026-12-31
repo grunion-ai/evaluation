@@ -33,7 +33,7 @@ node src/cli.mjs charts judge-agreement-matrix --pairs <labels.jsonl> --param ve
 | Id | Form | Reads |
 | --- | --- | --- |
 | `last-eval` | findings | The newest `harness-rules` run, each rule type against the eval before it |
-| `process-escapes` | night-dots | `harness-escapes` runs: one dot per night for each case, last night's counts and escapes, and the failure that started the case |
+| `process-escapes` | night-dots | `harness-escapes` runs: one dot per night for each case, the last run's counts and escapes, and the failure that started the case |
 | `connector-status-map` | status-map | The newest `harness-connectors` run: one node per source with its state, its detail and its count over the last 30 runs |
 | `saves-by-week` | week-bars | The newest `harness-saves` run: one bar per week stacked by save source, with a thin bar for the saves a session used that week |
 | `rule-types` | type-board | `harness-rules` rows per rule type, the `tokens` metric, and the `harness-work` breaks of the last `days` days |
@@ -58,7 +58,7 @@ Token spend by project reads the `harness-work` suite. A session started in the 
 
 The connector status map reads the `harness-connectors` suite. The harness probes each source a session checks for a detail Kyle left out (Net tasks, Saves, the session log, each mail account, texts) and replays one row per source: `live` true, false or absent, with `dims.label`, `dims.group`, `dims.order` and `dims.detail`. The `probe` scorer keeps `at` and `dims` on the result. A source with no `live` value draws as unknown, never as down.
 
-Process escapes reads the `harness-escapes` suite. A process escape is work that passed its own steps and still missed what was asked. Each night the harness replays one row per case: `held` true, false or absent, with `dims.label`, `dims.counts` and `dims.escapes` (a row number and the parts it lacks). A night with no `held` value draws as nothing to score, never as held. A row with `dims.recorded` is the failure that started the case; it goes in once, under the case id with `-recorded` added.
+Process escapes reads the `harness-escapes` suite. A process escape is work that passed its own steps and still missed what was asked. Each night the harness replays one row per case: `held` true, false or absent, with `dims.label`, `dims.counts` and `dims.escapes` (an `item` and its `reasons`). `dims.note` says what a case cannot see and prints under it. A night with no `held` value draws grey, never as held; `dims.unmeasured` gives the reason when the source could not be read. A row with `dims.recorded` is the failure that started the case; it goes in once, under the case id with `-recorded` added.
 
 Saves by week reads the `harness-saves` suite. Each night the harness counts Net `Library/Saves` for the last eight weeks and replays one row per week, Monday start: `captured` is the saves whose `Saved` date falls in the week, with the split by `Source` in `dims.sources`, and `used` is the distinct saves an `Agent/Sessions` row created that week links through `Saves used`. Every run carries the whole window, so the chart reads only the newest run.
 

@@ -383,20 +383,30 @@ test('the work suite replays tokens with the repo split and the breaks', async (
   assert.deepEqual([row.metric, row.value, row.dims.projects.weave], ['tokens', 900, 900]);
 });
 
-const night = (d, held, dims = {}) => ({ type: 'result', case: 'sample-case', metric: 'held', trial: 1, value: held === null ? null : Number(held), status: held === null ? 'unknown' : 'ok', at: day(d), dims: { class: 'process escape', label: 'Sample case', counts: { held: 1, escaped: 0, waiting: 0, unknown: 0 }, escapes: [], ...dims } });
-const firstSeen = { ...night(2, false, { recorded: true, escapes: [{ message: 7, missing: ['contact'] }] }), case: 'sample-case-recorded' };
+const night = (d, held, dims = {}) => ({ type: 'result', case: 'sample-case', metric: 'held', trial: 1, value: held === null ? null : Number(held), status: held === null ? 'unknown' : 'ok', at: day(d), dims: { class: 'process escape', label: 'Sample case', counts: { held: 1, escaped: 0, 'left out': 0 }, escapes: [], ...dims } });
+const firstSeen = { ...night(2, false, { recorded: true, escapes: [{ item: 'Row #7', reasons: ['no contact'] }] }), case: 'sample-case-recorded' };
 
 test('process escapes keeps each case as one row of nights, newest last, with the failure that started it', () => {
   const runs = [
     probeRun('e1', 3, [night(3, true), firstSeen]),
     probeRun('e2', 4, [night(4, null)]),
-    probeRun('e3', 5, [night(5, false, { counts: { held: 0, escaped: 1, waiting: 2, unknown: 1 }, escapes: [{ message: 9, missing: ['activity', 'proposal'] }] })]),
+    probeRun('e3', 5, [night(5, false, { note: 'Reads one table.', counts: { held: 0, escaped: 1, 'left out': 2 }, escapes: [{ item: 'Row #9', reasons: ['no activity', 'no next step'] }] })]),
   ];
   const data = processEscapes(runs, { last: 2 });
   assert.equal(data.at, day(5));
-  assert.deepEqual(data.cases, [{ label: 'Sample case', nights: ['unknown', 'hit'], held: 0, scored: 1, counts: { held: 0, escaped: 1, waiting: 2, unknown: 1 }, escapes: [{ message: 9, missing: ['activity', 'proposal'] }], first: { at: day(2), escapes: [{ message: 7, missing: ['contact'] }] } }]);
+  assert.deepEqual(data.cases, [{ label: 'Sample case', nights: ['unknown', 'hit'], held: 0, scored: 1, counts: { held: 0, escaped: 1, 'left out': 2 }, escapes: [{ item: 'Row #9', reasons: ['no activity', 'no next step'] }], unmeasured: null, note: 'Reads one table.', first: { at: day(2), escapes: [{ item: 'Row #7', reasons: ['no contact'] }] } }]);
   assert.deepEqual(processEscapes(runs, {}).cases[0].nights, ['kept', 'unknown', 'hit']);
   assert.match(processEscapes([], {}).missing, /harness-escapes/);
+});
+
+test('a night that could not be measured says so and never keeps the last good dot', () => {
+  const runs = [probeRun('e1', 3, [night(3, true)]), probeRun('e2', 4, [night(4, null, { counts: {}, unmeasured: 'table answered <502>' })])];
+  const data = processEscapes(runs, {});
+  assert.deepEqual([data.cases[0].nights, data.cases[0].held, data.cases[0].scored], [['kept', 'unknown'], 1, 1]);
+  const html = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, data);
+  assert.ok(html.includes('last run not measured: table answered &lt;502&gt;'));
+  assert.match(html, /Nothing to score, or not measured/);
+  assert.doesNotMatch(html, /last night|NaN|undefined/);
 });
 
 test('the charts command draws process escapes from harness-escapes history, and an unknown night is never drawn as kept', async () => {
@@ -405,15 +415,15 @@ test('the charts command draws process escapes from harness-escapes history, and
   const { validateSuite } = await import('../src/schema.mjs');
   const suite = loadSuites(root).map((s) => s.suite).find((s) => s.name === 'harness-escapes');
   assert.deepEqual(validateSuite(suite), []);
-  const dims = night(5, true).dims;
-  const results = replay({ suite, sessions: [{ id: 'sample-case', at: day(5), dims: { ...dims, escapes: [{ message: 9, missing: ['<activity>'] }] } }, { id: 'sample-case-recorded', at: day(2), held: false, dims: firstSeen.dims }] });
+  const { dims } = night(5, true, { note: 'Reads one table.', escapes: [{ item: 'Row #9', reasons: ['no <activity>'] }] });
+  const results = replay({ suite, sessions: [{ id: 'sample-case', at: day(5), dims }, { id: 'sample-case-recorded', at: day(2), held: false, dims: firstSeen.dims }] });
   const dir = mkdtempSync(join(tmpdir(), 'charts-'));
   appendRun(dir, { header: { runId: 'e1', suite: 'harness-escapes', mode: 'replay', arm: 'nightly', startedAt: day(5), variant: {} }, results });
   const out = join(dir, 'escapes.html');
   const made = spawnSync('node', [cli, 'charts', 'process-escapes', '--history', dir, '--out', out], { encoding: 'utf8' });
   assert.equal(made.status, 0, made.stderr);
   const section = readFileSync(out, 'utf8').match(/<section id="process-escapes">.*?<\/section>/s)[0];
-  for (const words of ['Sample case', '0 of 0 scored nights held', 'Message #9: no &lt;activity&gt;', 'First seen Nov 2', 'Message #7: no contact']) assert.ok(section.includes(words), words);
+  for (const words of ['Sample case', '0 of 0 scored nights held; last run 1 held, 0 escaped, 0 left out', 'Row #9: no &lt;activity&gt;', 'First seen Nov 2', 'Row #7: no contact', 'Reads one table.']) assert.ok(section.includes(words), words);
   assert.equal(section.match(/<b class="unknown"/g).length, 1);
   assert.doesNotMatch(section, /<b class="kept"|NaN|undefined/);
 });

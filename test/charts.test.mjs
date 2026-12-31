@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendRun } from '../src/history.mjs';
-import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, projectTokens, typeBoard, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
+import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, processEscapes, projectTokens, typeBoard, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
 
 const root = join(import.meta.dirname, '..');
 const cli = join(root, 'src', 'cli.mjs');
@@ -13,12 +13,12 @@ const day = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
 const rule = (id, d, metric, exceptions, checked = 1, over = {}) => ({ type: 'result', case: id, metric, trial: 1, value: checked ? exceptions / checked : null, status: checked ? 'ok' : 'unknown', checked, exempt: 0, waivers: 0, exceptions, at: day(d), track: 'interactive', harness: 'aaa', harnessAt: day(1), ...over });
 const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial: 1, value, status: value == null ? 'unknown' : 'ok' });
 
-test('the library holds fourteen templates, each valid and on a known form and builder', () => {
+test('the library holds fifteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
-  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'rule-types', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'process-escapes', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'rule-types', 'process-escapes', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
-  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
+  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'night-dots', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);
 });
 
@@ -153,7 +153,7 @@ test('the charts command lists templates and writes one page from history', () =
   appendRun(dir, { header: { runId: 'r1', suite: 'harness-rules', mode: 'replay', arm: 'nightly', startedAt: day(21), variant: {} }, results });
   const list = spawnSync('node', [cli, 'charts', '--list'], { encoding: 'utf8' });
   assert.equal(list.status, 0, list.stderr);
-  assert.equal(JSON.parse(list.stdout).length, 14);
+  assert.equal(JSON.parse(list.stdout).length, 15);
   const all = spawnSync('node', [cli, 'charts', '--history', dir, '--out', join(dir, 'all.html'), '--min', '1'], { encoding: 'utf8' });
   assert.equal(all.status, 0, all.stderr);
   const report = readFileSync(join(dir, 'all.html'), 'utf8');
@@ -381,4 +381,39 @@ test('the work suite replays tokens with the repo split and the breaks', async (
   assert.deepEqual(validateSuite(suite), []);
   const [row] = replay({ suite, sessions: [{ id: 's1', at: day(1), tokens: 900, dims: { projects: { weave: 900 }, basis: 'writes', breaks: [] } }] });
   assert.deepEqual([row.metric, row.value, row.dims.projects.weave], ['tokens', 900, 900]);
+});
+
+const night = (d, held, dims = {}) => ({ type: 'result', case: 'sample-case', metric: 'held', trial: 1, value: held === null ? null : Number(held), status: held === null ? 'unknown' : 'ok', at: day(d), dims: { class: 'process escape', label: 'Sample case', counts: { held: 1, escaped: 0, waiting: 0, unknown: 0 }, escapes: [], ...dims } });
+const firstSeen = { ...night(2, false, { recorded: true, escapes: [{ message: 7, missing: ['contact'] }] }), case: 'sample-case-recorded' };
+
+test('process escapes keeps each case as one row of nights, newest last, with the failure that started it', () => {
+  const runs = [
+    probeRun('e1', 3, [night(3, true), firstSeen]),
+    probeRun('e2', 4, [night(4, null)]),
+    probeRun('e3', 5, [night(5, false, { counts: { held: 0, escaped: 1, waiting: 2, unknown: 1 }, escapes: [{ message: 9, missing: ['activity', 'proposal'] }] })]),
+  ];
+  const data = processEscapes(runs, { last: 2 });
+  assert.equal(data.at, day(5));
+  assert.deepEqual(data.cases, [{ label: 'Sample case', nights: ['unknown', 'hit'], held: 0, scored: 1, counts: { held: 0, escaped: 1, waiting: 2, unknown: 1 }, escapes: [{ message: 9, missing: ['activity', 'proposal'] }], first: { at: day(2), escapes: [{ message: 7, missing: ['contact'] }] } }]);
+  assert.deepEqual(processEscapes(runs, {}).cases[0].nights, ['kept', 'unknown', 'hit']);
+  assert.match(processEscapes([], {}).missing, /harness-escapes/);
+});
+
+test('the charts command draws process escapes from harness-escapes history, and an unknown night is never drawn as kept', async () => {
+  const { replay } = await import('../src/runners/replay.mjs');
+  const { loadSuites } = await import('../src/repo.mjs');
+  const { validateSuite } = await import('../src/schema.mjs');
+  const suite = loadSuites(root).map((s) => s.suite).find((s) => s.name === 'harness-escapes');
+  assert.deepEqual(validateSuite(suite), []);
+  const dims = night(5, true).dims;
+  const results = replay({ suite, sessions: [{ id: 'sample-case', at: day(5), dims: { ...dims, escapes: [{ message: 9, missing: ['<activity>'] }] } }, { id: 'sample-case-recorded', at: day(2), held: false, dims: firstSeen.dims }] });
+  const dir = mkdtempSync(join(tmpdir(), 'charts-'));
+  appendRun(dir, { header: { runId: 'e1', suite: 'harness-escapes', mode: 'replay', arm: 'nightly', startedAt: day(5), variant: {} }, results });
+  const out = join(dir, 'escapes.html');
+  const made = spawnSync('node', [cli, 'charts', 'process-escapes', '--history', dir, '--out', out], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const section = readFileSync(out, 'utf8').match(/<section id="process-escapes">.*?<\/section>/s)[0];
+  for (const words of ['Sample case', '0 of 0 scored nights held', 'Message #9: no &lt;activity&gt;', 'First seen Nov 2', 'Message #7: no contact']) assert.ok(section.includes(words), words);
+  assert.equal(section.match(/<b class="unknown"/g).length, 1);
+  assert.doesNotMatch(section, /<b class="kept"|NaN|undefined/);
 });

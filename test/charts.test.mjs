@@ -427,3 +427,10 @@ test('the charts command draws process escapes from harness-escapes history, and
   assert.equal(section.match(/<b class="unknown"/g).length, 1);
   assert.doesNotMatch(section, /<b class="kept"|NaN|undefined/);
 });
+
+test('a long list of escapes is cut to six with the rest counted', () => {
+  const escapes = Array.from({ length: 11 }, (_, i) => ({ item: `Row #${i + 1}`, reasons: ['no picture'] }));
+  const html = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, processEscapes([probeRun('e1', 3, [night(3, false, { escapes })])], {}));
+  assert.equal(html.match(/<li>/g).length, 7);
+  assert.match(html, /Row #6: no picture<\/li><li>5 more<\/li>/);
+});

@@ -501,7 +501,8 @@ const escapeText = (e) => `${esc(e.item)}: ${e.reasons.map(esc).join(', ')}`;
 function nightDots({ at, cases }) {
   const rows = cases.map((c) => {
     const tally = c.unmeasured ? `not measured: ${esc(c.unmeasured)}` : Object.entries(c.counts).map(([k, n]) => `${n} ${esc(k)}`).join(', ');
-    const open = c.escapes.map((e) => `<li>${escapeText(e)}</li>`).join('');
+    const more = c.escapes.length - BREAKS_SHOWN;
+    const open = c.escapes.slice(0, BREAKS_SHOWN).map((e) => `<li>${escapeText(e)}</li>`).join('') + (more > 0 ? `<li>${more} more</li>` : '');
     const first = c.first ? `<p class="question">First seen ${esc(shortDay(c.first.at))}. ${c.first.escapes.map(escapeText).join('; ')}</p>` : '';
     return `<div class="nights"><strong>${esc(c.label)}</strong><div class="dots">${c.nights.map((n) => `<b class="${n}"></b>`).join('')}</div><span class="muted">${c.held} of ${c.scored} scored nights held; last run ${tally}</span>${open ? `<ul>${open}</ul>` : ''}${first}${c.note ? `<p class="question">${esc(c.note)}</p>` : ''}</div>`;
   }).join('');
@@ -562,7 +563,7 @@ svg{max-width:100%;overflow:visible}
 .dots{display:flex;flex-wrap:wrap;gap:2px}
 .dots b{width:8px;height:8px;border-radius:50%}
 .kept{background:var(--s3)}.hit{background:var(--s2)}.dots .unknown{background:var(--s4)}
-.nights{display:grid;gap:6px}.nights .question{margin:0}.nights ul{margin:0;padding-left:18px;font-size:13px}
+.nights{display:grid;gap:6px}.nights+.nights{margin-top:16px}.nights .question{margin:0}.nights ul{margin:0;padding-left:18px;font-size:13px}
 table{border-collapse:separate;border-spacing:3px;width:100%}
 th{font-weight:500;text-align:left;font-size:13px;color:var(--ink2)}
 .grid td{text-align:center;padding:8px 4px;border-radius:4px;font-variant-numeric:tabular-nums}

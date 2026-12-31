@@ -268,10 +268,10 @@ export function processEscapes(runs, { last = 30 }) {
     at: nights.at(-1).at,
     cases: [...Map.groupBy(nights, (r) => r.case)].map(([id, all]) => {
       const recent = all.slice(-Number(last));
-      const { label = id, counts = {}, escapes = [], unmeasured = null, note = null } = recent.at(-1).dims ?? {};
+      const { label = id, counts = {}, escapes = [], unsettled = [], unmeasured = null, note = null } = recent.at(-1).dims ?? {};
       const scoredNights = recent.filter((r) => r.status === 'ok');
       const first = rows.find((r) => r.dims?.recorded && r.case === `${id}-recorded`);
-      return { label, nights: recent.map(nightState), held: scoredNights.filter((r) => r.value).length, scored: scoredNights.length, counts, escapes, unmeasured, note, first: first ? { at: first.at, escapes: first.dims.escapes ?? [] } : null };
+      return { label, nights: recent.map(nightState), held: scoredNights.filter((r) => r.value).length, scored: scoredNights.length, counts, escapes, unsettled, unmeasured, note, first: first ? { at: first.at, escapes: first.dims.escapes ?? [] } : null };
     }),
   };
 }
@@ -504,9 +504,9 @@ function nightDots({ at, cases }) {
     const more = c.escapes.length - BREAKS_SHOWN;
     const open = c.escapes.slice(0, BREAKS_SHOWN).map((e) => `<li>${escapeText(e)}</li>`).join('') + (more > 0 ? `<li>${more} more</li>` : '');
     const first = c.first ? `<p class="question">First seen ${esc(shortDay(c.first.at))}. ${c.first.escapes.map(escapeText).join('; ')}</p>` : '';
-    return `<div class="nights"><strong>${esc(c.label)}</strong><div class="dots">${c.nights.map((n) => `<b class="${n}"></b>`).join('')}</div><span class="muted">${c.held} of ${c.scored} scored nights held; last run ${tally}</span>${open ? `<ul>${open}</ul>` : ''}${first}${c.note ? `<p class="question">${esc(c.note)}</p>` : ''}</div>`;
+    return `<div class="nights"><strong>${esc(c.label)}</strong><div class="dots">${c.nights.map((n) => `<b class="${n}"></b>`).join('')}</div><span class="muted">${c.held} of ${c.scored} scored nights held; last run ${tally}</span>${open ? `<ul>${open}</ul>` : ''}${c.unsettled.length ? `<span class="open">Not settled, unclear with nothing attached: ${c.unsettled.map(esc).join(', ')}</span>` : ''}${first}${c.note ? `<p class="question">${esc(c.note)}</p>` : ''}</div>`;
   }).join('');
-  return `<p class="when">Last run ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${rows}<p class="legend"><span><i style="background:var(--s3)"></i>Held</span><span><i style="background:var(--s2)"></i>Escaped</span><span><i style="background:var(--s4)"></i>Nothing to score, or not measured</span><span>one dot is one night, newest on the right</span></p>`;
+  return `<p class="when">Last run ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${rows}<p class="legend"><span><i style="background:var(--s3)"></i>Held</span><span><i style="background:var(--s2)"></i>Escaped</span><span><i style="background:var(--s4)"></i>Nothing to score, not settled or not measured</span><span>one dot is one night, newest on the right</span></p>`;
 }
 
 export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'type-board': typeBoardForm, 'week-bars': weekBars, 'night-dots': nightDots };
@@ -563,7 +563,7 @@ svg{max-width:100%;overflow:visible}
 .dots{display:flex;flex-wrap:wrap;gap:2px}
 .dots b{width:8px;height:8px;border-radius:50%}
 .kept{background:var(--s3)}.hit{background:var(--s2)}.dots .unknown{background:var(--s4)}
-.nights{display:grid;gap:6px}.nights+.nights{margin-top:16px}.nights .question{margin:0}.nights ul{margin:0;padding-left:18px;font-size:13px}
+.nights{display:grid;gap:6px}.nights+.nights{margin-top:16px}.nights .question{margin:0}.nights .open{font-size:13px}.nights ul{margin:0;padding-left:18px;font-size:13px}
 table{border-collapse:separate;border-spacing:3px;width:100%}
 th{font-weight:500;text-align:left;font-size:13px;color:var(--ink2)}
 .grid td{text-align:center;padding:8px 4px;border-radius:4px;font-variant-numeric:tabular-nums}

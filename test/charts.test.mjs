@@ -394,7 +394,7 @@ test('process escapes keeps each case as one row of nights, newest last, with th
   ];
   const data = processEscapes(runs, { last: 2 });
   assert.equal(data.at, day(5));
-  assert.deepEqual(data.cases, [{ label: 'Sample case', nights: ['unknown', 'hit'], held: 0, scored: 1, counts: { held: 0, escaped: 1, 'left out': 2 }, escapes: [{ item: 'Row #9', reasons: ['no activity', 'no next step'] }], unmeasured: null, note: 'Reads one table.', first: { at: day(2), escapes: [{ item: 'Row #7', reasons: ['no contact'] }] } }]);
+  assert.deepEqual(data.cases, [{ label: 'Sample case', nights: ['unknown', 'hit'], held: 0, scored: 1, counts: { held: 0, escaped: 1, 'left out': 2 }, escapes: [{ item: 'Row #9', reasons: ['no activity', 'no next step'] }], unsettled: [], unmeasured: null, note: 'Reads one table.', first: { at: day(2), escapes: [{ item: 'Row #7', reasons: ['no contact'] }] } }]);
   assert.deepEqual(processEscapes(runs, {}).cases[0].nights, ['kept', 'unknown', 'hit']);
   assert.match(processEscapes([], {}).missing, /harness-escapes/);
 });
@@ -405,7 +405,7 @@ test('a night that could not be measured says so and never keeps the last good d
   assert.deepEqual([data.cases[0].nights, data.cases[0].held, data.cases[0].scored], [['kept', 'unknown'], 1, 1]);
   const html = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, data);
   assert.ok(html.includes('last run not measured: table answered &lt;502&gt;'));
-  assert.match(html, /Nothing to score, or not measured/);
+  assert.match(html, /Nothing to score, not settled or not measured/);
   assert.doesNotMatch(html, /last night|NaN|undefined/);
 });
 
@@ -433,4 +433,15 @@ test('a long list of escapes is cut to six with the rest counted', () => {
   const html = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, processEscapes([probeRun('e1', 3, [night(3, false, { escapes })])], {}));
   assert.equal(html.match(/<li>/g).length, 7);
   assert.match(html, /Row #6: no picture<\/li><li>5 more<\/li>/);
+});
+
+test('a night that is not settled names every open row and is never drawn or counted as held', () => {
+  const unsettled = Array.from({ length: 8 }, (_, i) => `Row #${i + 1}`).concat('<Row> #9');
+  const data = processEscapes([probeRun('e1', 3, [night(3, true)]), probeRun('e2', 4, [night(4, null, { unsettled })])], {});
+  assert.deepEqual([data.cases[0].nights, data.cases[0].held, data.cases[0].scored], [['kept', 'unknown'], 1, 1]);
+  const html = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, data);
+  assert.ok(html.includes('Not settled, unclear with nothing attached: Row #1, Row #2, Row #3, Row #4, Row #5, Row #6, Row #7, Row #8, &lt;Row&gt; #9'));
+  assert.match(html, /Nothing to score, not settled or not measured/);
+  const settled = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, processEscapes([probeRun('e1', 3, [night(3, true)])], {}));
+  assert.doesNotMatch(settled, /Not settled|undefined/);
 });

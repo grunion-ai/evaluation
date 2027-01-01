@@ -279,11 +279,12 @@ export function processEscapes(runs, { last = 30 }) {
 const NC_STATES = ['Raised', 'Contained', 'Cause found', 'Action running', 'Checking', 'Closed'];
 const NC_SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
 const DAY_MS = 864e5;
+const dayNumber = (at) => Date.parse(new Date(at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })) / DAY_MS;
 
 export function nonconformances(runs) {
   const last = runs.filter((r) => r.results.some((x) => x.metric === 'closed')).at(-1);
   if (!last) return { missing: 'no nonconformance run in history; export the harness-nonconformances suite' };
-  const entries = last.results.filter((x) => x.metric === 'closed').map((r) => ({ ...r.dims, raisedAt: r.at, age: Math.max(0, Math.floor((Date.parse(last.header.startedAt) - Date.parse(r.at)) / DAY_MS)) }));
+  const entries = last.results.filter((x) => x.metric === 'closed').map((r) => ({ ...r.dims, state: r.dims?.state ?? 'No state', raisedAt: r.at, age: r.at ? Math.max(0, dayNumber(last.header.startedAt) - dayNumber(r.at)) : 0 }));
   const isClosed = (e) => e.state === 'Closed';
   const rank = (e) => NC_SEVERITIES.indexOf(e.severity) + 1 || NC_SEVERITIES.length + 1;
   const open = entries.filter((e) => !isClosed(e)).sort((a, b) => rank(a) - rank(b) || String(a.raisedAt).localeCompare(String(b.raisedAt)));
@@ -294,7 +295,7 @@ export function nonconformances(runs) {
     closed,
     repeats: entries.filter((e) => e.repeatOf).length,
     oldest: open.length ? Math.max(...open.map((e) => e.age)) : 0,
-    byState: NC_STATES.map((s) => [s, entries.filter((e) => e.state === s).length]),
+    byState: [...new Set([...NC_STATES, ...entries.map((e) => e.state)])].map((s) => [s, entries.filter((e) => e.state === s).length]),
     byArea: [...Map.groupBy(entries, (e) => e.area ?? 'No area')].map(([area, es]) => [area, es.filter((e) => !isClosed(e)).length, es.filter(isClosed).length]).sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[0].localeCompare(b[0])),
   };
 }
@@ -533,10 +534,20 @@ function nightDots({ at, cases }) {
   return `<p class="when">Last run ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${rows}<p class="legend"><span><i style="background:var(--s3)"></i>Held</span><span><i style="background:var(--s2)"></i>Escaped</span><span><i style="background:var(--s4)"></i>Nothing to score, not settled or not measured</span><span>one dot is one night, newest on the right</span></p>`;
 }
 
-const inline = (s) => esc(s)
-  .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
-  .replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:])/g, '$1<a href="$2">$2</a>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+const MARKS = /\*\*(.+?)\*\*|\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s<>()"]*[^\s<>()".,;:*]/g;
+const anchor = (href, text) => `<a href="${esc(href)}">${esc(text)}</a>`;
+
+function inline(s) {
+  let out = '';
+  let from = 0;
+  for (const m of String(s).matchAll(MARKS)) {
+    const [whole, bold, text, href] = m;
+    out += esc(String(s).slice(from, m.index)) + (bold ? `<strong>${inline(bold)}</strong>` : href ? anchor(href, text) : anchor(whole, whole));
+    from = m.index + whole.length;
+  }
+  return out + esc(String(s).slice(from));
+}
+
 const cells = (line, tag) => `<tr>${line.replace(/^\||\|$/g, '').split('|').map((c) => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`;
 
 const lineKind = (l) => (!l.trim() ? 'gap' : l.startsWith('|') ? 'table' : /^- /.test(l) ? 'list' : 'text');
@@ -566,7 +577,7 @@ const who = (s) => [s?.owner, s?.date && wholeDay(s.date)].filter(Boolean).join(
 
 function ncEntry(e) {
   const at = NC_STATES.indexOf(e.state);
-  const marks = [e.severity && `<b class="${/Critical|High/.test(e.severity) ? 'hot' : ''}">${esc(e.severity)}</b>`, e.area && esc(e.area), e.repeatOf && `Repeat of ${esc(e.repeatOf)}`, e.repeats > 0 && `${e.repeats} later repeat${e.repeats === 1 ? '' : 's'}`, e.unconfirmed && 'Unconfirmed', e.state === 'Closed' ? e.closedOn && `closed ${wholeDay(e.closedOn)}` : e.age ? `open ${days(e.age)}` : 'raised today'].filter(Boolean);
+  const marks = [e.severity && `<b class="${/Critical|High/.test(e.severity) ? 'hot' : ''}">${esc(e.severity)}</b>`, e.area && esc(e.area), e.repeatOf && `Repeat of ${esc(e.repeatOf)}`, e.repeats > 0 && `${e.repeats} later repeat${e.repeats === 1 ? '' : 's'}`, e.unconfirmed && 'Unconfirmed', e.state === 'Closed' ? e.closedOn && `closed ${wholeDay(e.closedOn)}` : !e.raisedAt ? 'no date' : e.age ? `open ${days(e.age)}` : 'raised today'].filter(Boolean);
   const steps = `<span class="steps" role="img" aria-label="step ${at + 1} of ${NC_STATES.length}">${NC_STATES.map((_, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('')}</span>`;
   const links = [e.url && `<a href="${esc(e.url)}">Entry in Net</a>`, ...(e.tasks ?? []).map((t) => `<a href="${esc(t.url)}">${esc(t.name)}</a>`)].filter(Boolean).join(', ');
   return `<details class="nc"><summary><span class="no">${esc(e.number)}</span><span class="what"><strong>${esc(e.name)}</strong><span class="marks">${marks.join('<i></i>')}</span></span><span class="state">${esc(e.state)}${steps}</span></summary><blockquote>${esc(e.words ?? '')}</blockquote><p class="question">${esc(e.saidIn ?? '')}</p><dl>${[
@@ -577,7 +588,7 @@ function ncEntry(e) {
     part('Corrective action', plain(e.corrective?.text), who(e.corrective)),
     part('Preventive action', plain(e.preventive?.text), who(e.preventive)),
     part('Proof needed', plain(e.proofNeeded), [e.review && `Review ${wholeDay(e.review)}`, e.eval && `Eval ${e.eval}`].filter(Boolean).join('. ')),
-    ...(e.proof ? [part('Proof', plain(e.proof))] : []),
+    ...(e.proof || e.state === 'Closed' ? [part('Proof', plain(e.proof))] : []),
     part('Evidence', markdown(e.evidence)),
     part('Log', markdown(e.log)),
     ...(links ? [part('Records', links)] : []),
@@ -589,7 +600,7 @@ function ncLog({ at, open, closed, repeats, oldest, byState, byArea }) {
   const bar = (n, cls) => (n ? `<i class="${cls}" style="width:${(n / top) * 100}%"></i>` : '');
   const states = byState.map(([s, n]) => `<div><span>${esc(s)}</span><span class="bar">${bar(n, s === 'Closed' ? 'kept' : 'hit')}</span><b>${n}</b></div>`).join('');
   const areas = byArea.map(([a, o, c]) => `<div><span>${esc(a)}</span><span class="bar">${bar(o, 'hit')}${bar(c, 'kept')}</span><b>${o + c}</b></div>`).join('');
-  const tiles = [['Open', open.length], ['Closed on proof', closed.length], ['Repeats', repeats], ['Oldest open', open.length ? days(oldest) : 'none']].map(([label, v]) => `<div><span>${label}</span><strong>${v}</strong></div>`).join('');
+  const tiles = [['Open', open.length], ['Closed', closed.length], ['Repeats', repeats], ['Oldest open', open.length ? days(oldest) : 'none']].map(([label, v]) => `<div><span>${label}</span><strong>${v}</strong></div>`).join('');
   return `<p class="when">Log read ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${open.length ? open.map(ncEntry).join('') : '<p class="empty">Nothing open</p>'}<div class="nc-counts"><div class="tiles">${tiles}</div><div class="bars"><h3>By state</h3>${states}</div><div class="bars"><h3>By area</h3>${areas}</div></div><p class="legend"><span><i style="background:var(--s2)"></i>Open</span><span><i style="background:var(--s3)"></i>Closed</span><span>Press an entry to open it in full</span></p>${closed.length ? `<h3>Closed</h3>${closed.map(ncEntry).join('')}` : ''}`;
 }
 

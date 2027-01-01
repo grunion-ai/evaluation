@@ -485,6 +485,30 @@ test('a part nobody filled in says so, and a link that is not https stays text',
   assert.doesNotMatch(html, /href="javascript/);
 });
 
+test('a crafted link never breaks out of its attribute, in any field', () => {
+  const evil = '[log](https://x.test/(https://y/onmouseover=document.title=`x`//) https://x.test/**a**"onclick=1';
+  const html = drawNc([ncRow(1, { cause: step(evil), evidence: `- ${evil}`, log: evil, expected: '**[b](https://x.test/b)**', area: '"><img src=x>', number: '"><b>', url: 'https://x.test/"onclick="1' })]);
+  const tags = html.match(/<[^>]*>/g);
+  for (const t of tags) assert.doesNotMatch(t.replace(/"[^"]*"/g, '""'), /\son\w+\s*=|<img/i, t);
+  for (const [, href] of html.matchAll(/href="([^"]*)"/g)) assert.doesNotMatch(href, /[<>]/, href);
+  assert.ok(html.includes('<strong><a href="https://x.test/b">b</a></strong>'));
+  assert.doesNotMatch(html, /<a [^>]*<a /);
+});
+
+test('age counts calendar days, and a closed entry with no proof says so', () => {
+  const late = { ...ncRow(1), at: '2026-11-04T21:00:00Z' };
+  assert.equal(nonconformances([ncRun(5, [late])]).open[0].age, 1, 'raised yesterday afternoon');
+  const html = drawNc([ncRow(2, { closed: true })]);
+  assert.match(html, /<dt>Proof<\/dt><dd><span class="muted">Not filled in yet/);
+  assert.match(html, /<span>Closed<\/span><strong>1</);
+});
+
+test('odd rows are counted and never print as NaN or null', () => {
+  const data = nonconformances([ncRun(5, [{ ...ncRow(1, { state: null }), at: null }, ncRow(2, { state: 'Paused' })])]);
+  assert.deepEqual(data.byState.slice(-2), [['No state', 1], ['Paused', 1]]);
+  assert.doesNotMatch(renderChart(NC_SPEC, data), /NaN|null|undefined/);
+});
+
 test('a log with nothing open says so', () => {
   const html = drawNc([ncRow(1, { closed: true })]);
   assert.ok(html.includes('Nothing open'));

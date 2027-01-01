@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendRun } from '../src/history.mjs';
-import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, processEscapes, projectTokens, typeBoard, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
+import { BUILDERS, FORMS, MIN_CELL, agreementMatrix, caseArmGrid, connectorStatus, savesWeekly, ewSeries, headlineTiles, lastEval, loadCharts, nonconformances, processEscapes, projectTokens, typeBoard, renderChart, renderPage, ruleScorecard, tokenWeightedOutcome, turnContextGrid, typeSplit, validateChart, weeklyTokens, weightedLines } from '../src/charts.mjs';
 
 const root = join(import.meta.dirname, '..');
 const cli = join(root, 'src', 'cli.mjs');
@@ -13,12 +13,12 @@ const day = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
 const rule = (id, d, metric, exceptions, checked = 1, over = {}) => ({ type: 'result', case: id, metric, trial: 1, value: checked ? exceptions / checked : null, status: checked ? 'ok' : 'unknown', checked, exempt: 0, waivers: 0, exceptions, at: day(d), track: 'interactive', harness: 'aaa', harnessAt: day(1), ...over });
 const tok = (id, value) => ({ type: 'result', case: id, metric: 'tokens', trial: 1, value, status: value == null ? 'unknown' : 'ok' });
 
-test('the library holds fifteen templates, each valid and on a known form and builder', () => {
+test('the library holds sixteen templates, each valid and on a known form and builder', () => {
   const charts = loadCharts(root);
-  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'process-escapes', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
-  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'rule-types', 'process-escapes', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
+  assert.deepEqual(charts.map((c) => c.id).sort(), ['case-by-arm-grid', 'connector-status-map', 'exception-dot-grid', 'exception-rate-by-type', 'headline-tiles', 'judge-agreement-matrix', 'last-eval', 'nonconformances', 'process-escapes', 'rule-scorecard', 'rule-types', 'saves-by-week', 'token-spend-by-project', 'token-weighted-outcome', 'turn-by-context-grid', 'weekly-tokens-by-outcome']);
+  assert.deepEqual(charts.filter((c) => c.default !== false).map((c) => c.id), ['last-eval', 'nonconformances', 'rule-types', 'process-escapes', 'connector-status-map', 'token-spend-by-project', 'judge-agreement-matrix']);
   for (const c of charts) assert.deepEqual(validateChart(c), [], c.id);
-  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'night-dots', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
+  assert.deepEqual(Object.keys(FORMS).sort(), ['agreement-matrix', 'case-grid', 'dot-grid', 'doughnut', 'findings', 'heat-grid', 'line', 'nc-log', 'night-dots', 'scorecard', 'stacked-bar', 'status-map', 'tiles', 'type-board', 'week-bars']);
   for (const c of charts) assert.ok(BUILDERS[c.builder], c.builder);
 });
 
@@ -153,7 +153,7 @@ test('the charts command lists templates and writes one page from history', () =
   appendRun(dir, { header: { runId: 'r1', suite: 'harness-rules', mode: 'replay', arm: 'nightly', startedAt: day(21), variant: {} }, results });
   const list = spawnSync('node', [cli, 'charts', '--list'], { encoding: 'utf8' });
   assert.equal(list.status, 0, list.stderr);
-  assert.equal(JSON.parse(list.stdout).length, 15);
+  assert.equal(JSON.parse(list.stdout).length, 16);
   const all = spawnSync('node', [cli, 'charts', '--history', dir, '--out', join(dir, 'all.html'), '--min', '1'], { encoding: 'utf8' });
   assert.equal(all.status, 0, all.stderr);
   const report = readFileSync(join(dir, 'all.html'), 'utf8');
@@ -444,4 +444,62 @@ test('a night that is not settled names every open row and is never drawn or cou
   assert.match(html, /Nothing to score, not settled or not measured/);
   const settled = renderChart({ id: 'process-escapes', title: 'Process escapes', question: 'Q?', form: 'night-dots', builder: 'process-escapes' }, processEscapes([probeRun('e1', 3, [night(3, true)])], {}));
   assert.doesNotMatch(settled, /Not settled|undefined/);
+});
+
+const step = (text, owner = null, date = null) => ({ text, owner, date });
+const ncRow = (n, over = {}) => {
+  const { closed = false, ...dims } = over;
+  return { type: 'result', case: `NC-00${n}`, metric: 'closed', trial: 1, value: Number(closed), status: 'ok', at: day(1), dims: { number: `NC-00${n}`, name: `Sample entry ${n}`, state: closed ? 'Closed' : 'Raised', unconfirmed: false, severity: 'Medium', area: 'Reports', words: 'why wasnt teh report sent', saidIn: 'chat', expected: 'A report at noon.', happened: 'No report.', correction: step('Sent by hand.', 'Agent', '2026-11-02'), cause: step('The list was never read.'), causeStanding: 'Proven', corrective: step(''), preventive: step(''), proofNeeded: '', eval: '', review: null, proof: '', evidence: '', log: '- Nov 1: raised.', repeatOf: null, repeats: 0, tasks: [], url: 'https://log.test/e/1', ...dims } };
+};
+const ncRun = (d, rows) => probeRun(`n${d}`, d, rows);
+
+test('the nonconformance view puts open entries first, the most severe and oldest on top, and reads the newest run only', () => {
+  const rows = [
+    ncRow(1, { closed: true, area: 'Backups' }),
+    { ...ncRow(2, { state: 'Checking' }), at: day(3) },
+    { ...ncRow(3, { severity: 'Critical', repeatOf: 'NC-001' }), at: day(4) },
+    { ...ncRow(4, { state: 'Raised' }), at: day(2) },
+  ];
+  const data = nonconformances([ncRun(4, [ncRow(9)]), ncRun(5, rows)]);
+  assert.deepEqual(data.open.map((e) => [e.number, e.age]), [['NC-003', 1], ['NC-004', 3], ['NC-002', 2]]);
+  assert.deepEqual(data.closed.map((e) => e.number), ['NC-001']);
+  assert.deepEqual([data.repeats, data.oldest], [1, 3]);
+  assert.deepEqual(data.byState, [['Raised', 2], ['Contained', 0], ['Cause found', 0], ['Action running', 0], ['Checking', 1], ['Closed', 1]]);
+  assert.deepEqual(data.byArea, [['Reports', 3, 0], ['Backups', 0, 1]]);
+  assert.match(nonconformances([]).missing, /harness-nonconformances/);
+});
+
+const NC_SPEC = { id: 'nonconformances', title: 'Nonconformances', question: 'Q?', form: 'nc-log', builder: 'nonconformances' };
+const drawNc = (rows) => renderChart(NC_SPEC, nonconformances([ncRun(5, rows)]));
+
+test('an entry opens in full, with its words as said and every mark in them escaped', () => {
+  const html = drawNc([ncRow(1, { words: 'why <b>not</b>\nsecond line', evidence: '- **Run:** [log 7](https://log.test/7) and https://log.test/8\n\n| Night | Result |\n| --- | --- |\n| Nov 1 | <none> |', tasks: [{ name: 'Tasks#12', url: 'https://log.test/e/12' }], unconfirmed: true })]);
+  assert.match(html, /<details[^>]*><summary>/);
+  for (const words of ['why &lt;b&gt;not&lt;/b&gt;\nsecond line', '<strong>Run:</strong>', '<a href="https://log.test/7">log 7</a>', '<a href="https://log.test/8">https://log.test/8</a>', '<th>Night</th>', '<td>&lt;none&gt;</td>', 'Sent by hand.', 'Agent, Nov 2', 'Proven', 'Unconfirmed', '<a href="https://log.test/e/12">Tasks#12</a>', 'Nov 1: raised.']) assert.ok(html.includes(words), words);
+  assert.doesNotMatch(html, /NaN|undefined|null|<none>/);
+});
+
+test('a part nobody filled in says so, and a link that is not https stays text', () => {
+  const html = drawNc([ncRow(1, { evidence: '[x](javascript:alert(1))' })]);
+  assert.ok(html.includes('Not filled in yet'));
+  assert.doesNotMatch(html, /href="javascript/);
+});
+
+test('a log with nothing open says so', () => {
+  const html = drawNc([ncRow(1, { closed: true })]);
+  assert.ok(html.includes('Nothing open'));
+});
+
+test('the charts command draws the newest harness-nonconformances run', async () => {
+  const { replay } = await import('../src/runners/replay.mjs');
+  const { loadSuites } = await import('../src/repo.mjs');
+  const { validateSuite } = await import('../src/schema.mjs');
+  const suite = loadSuites(root).map((s) => s.suite).find((s) => s.name === 'harness-nonconformances');
+  assert.deepEqual(validateSuite(suite), []);
+  const dir = mkdtempSync(join(tmpdir(), 'charts-'));
+  appendRun(dir, { header: { runId: 'n1', suite: suite.name, mode: 'replay', arm: 'nightly', startedAt: day(5), variant: {} }, results: replay({ suite, sessions: [{ id: 'NC-001', at: day(1), closed: false, dims: ncRow(1).dims }] }) });
+  const out = join(dir, 'nc.html');
+  const made = spawnSync('node', [cli, 'charts', 'nonconformances', '--history', dir, '--out', out], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(readFileSync(out, 'utf8'), /<section id="nonconformances">.*NC-001.*Sample entry 1/s);
 });

@@ -276,7 +276,31 @@ export function processEscapes(runs, { last = 30 }) {
   };
 }
 
+const NC_STATES = ['Raised', 'Contained', 'Cause found', 'Action running', 'Checking', 'Closed'];
+const NC_SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+const DAY_MS = 864e5;
+
+export function nonconformances(runs) {
+  const last = runs.filter((r) => r.results.some((x) => x.metric === 'closed')).at(-1);
+  if (!last) return { missing: 'no nonconformance run in history; export the harness-nonconformances suite' };
+  const entries = last.results.filter((x) => x.metric === 'closed').map((r) => ({ ...r.dims, raisedAt: r.at, age: Math.max(0, Math.floor((Date.parse(last.header.startedAt) - Date.parse(r.at)) / DAY_MS)) }));
+  const isClosed = (e) => e.state === 'Closed';
+  const rank = (e) => NC_SEVERITIES.indexOf(e.severity) + 1 || NC_SEVERITIES.length + 1;
+  const open = entries.filter((e) => !isClosed(e)).sort((a, b) => rank(a) - rank(b) || String(a.raisedAt).localeCompare(String(b.raisedAt)));
+  const closed = entries.filter(isClosed).sort((a, b) => String(b.raisedAt).localeCompare(String(a.raisedAt)));
+  return {
+    at: last.header.startedAt,
+    open,
+    closed,
+    repeats: entries.filter((e) => e.repeatOf).length,
+    oldest: open.length ? Math.max(...open.map((e) => e.age)) : 0,
+    byState: NC_STATES.map((s) => [s, entries.filter((e) => e.state === s).length]),
+    byArea: [...Map.groupBy(entries, (e) => e.area ?? 'No area')].map(([area, es]) => [area, es.filter((e) => !isClosed(e)).length, es.filter(isClosed).length]).sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[0].localeCompare(b[0])),
+  };
+}
+
 export const BUILDERS = {
+  nonconformances: (ctx) => nonconformances(ctx.nonconformanceRuns ?? []),
   'process-escapes': (ctx, p) => processEscapes(ctx.escapeRuns ?? [], p),
   'saves-weekly': (ctx) => savesWeekly(ctx.savesRuns ?? []),
   'connector-status': (ctx, p) => connectorStatus(ctx.connectorRuns, p),
@@ -509,7 +533,67 @@ function nightDots({ at, cases }) {
   return `<p class="when">Last run ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${rows}<p class="legend"><span><i style="background:var(--s3)"></i>Held</span><span><i style="background:var(--s2)"></i>Escaped</span><span><i style="background:var(--s4)"></i>Nothing to score, not settled or not measured</span><span>one dot is one night, newest on the right</span></p>`;
 }
 
-export const FORMS = { findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'type-board': typeBoardForm, 'week-bars': weekBars, 'night-dots': nightDots };
+const inline = (s) => esc(s)
+  .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
+  .replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:])/g, '$1<a href="$2">$2</a>')
+  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+const cells = (line, tag) => `<tr>${line.replace(/^\||\|$/g, '').split('|').map((c) => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`;
+
+const lineKind = (l) => (!l.trim() ? 'gap' : l.startsWith('|') ? 'table' : /^- /.test(l) ? 'list' : 'text');
+const DRAWN = {
+  gap: () => '',
+  table: ([head, ...rows]) => `<div class="scroll"><table><thead>${cells(head, 'th')}</thead><tbody>${rows.filter((l) => !/^[|\s:-]+$/.test(l)).map((l) => cells(l, 'td')).join('')}</tbody></table></div>`,
+  list: (lines) => `<ul>${lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join('')}</ul>`,
+  text: (lines) => `<p>${lines.map(inline).join('<br>')}</p>`,
+};
+
+function markdown(text) {
+  const blocks = [];
+  for (const line of String(text ?? '').trim().split('\n')) {
+    const kind = lineKind(line);
+    if (blocks.at(-1)?.kind === kind) blocks.at(-1).lines.push(line);
+    else blocks.push({ kind, lines: [line] });
+  }
+  return blocks.map(({ kind, lines }) => DRAWN[kind](lines)).join('');
+}
+
+const wholeDay = (d) => shortDay(`${String(d).slice(0, 10)}T12:00:00Z`);
+const days = (n) => (n === 0 ? 'today' : n === 1 ? '1 day' : `${n} days`);
+const unfilled = '<span class="muted">Not filled in yet</span>';
+const part = (label, body, note = '') => `<div class="part"><dt>${label}</dt><dd>${body || unfilled}${note ? `<small>${esc(note)}</small>` : ''}</dd></div>`;
+const plain = (v) => (String(v ?? '').trim() ? inline(v) : '');
+const who = (s) => [s?.owner, s?.date && wholeDay(s.date)].filter(Boolean).join(', ');
+
+function ncEntry(e) {
+  const at = NC_STATES.indexOf(e.state);
+  const marks = [e.severity && `<b class="${/Critical|High/.test(e.severity) ? 'hot' : ''}">${esc(e.severity)}</b>`, e.area && esc(e.area), e.repeatOf && `Repeat of ${esc(e.repeatOf)}`, e.repeats > 0 && `${e.repeats} later repeat${e.repeats === 1 ? '' : 's'}`, e.unconfirmed && 'Unconfirmed', e.state === 'Closed' ? e.closedOn && `closed ${wholeDay(e.closedOn)}` : e.age ? `open ${days(e.age)}` : 'raised today'].filter(Boolean);
+  const steps = `<span class="steps" role="img" aria-label="step ${at + 1} of ${NC_STATES.length}">${NC_STATES.map((_, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('')}</span>`;
+  const links = [e.url && `<a href="${esc(e.url)}">Entry in Net</a>`, ...(e.tasks ?? []).map((t) => `<a href="${esc(t.url)}">${esc(t.name)}</a>`)].filter(Boolean).join(', ');
+  return `<details class="nc"><summary><span class="no">${esc(e.number)}</span><span class="what"><strong>${esc(e.name)}</strong><span class="marks">${marks.join('<i></i>')}</span></span><span class="state">${esc(e.state)}${steps}</span></summary><blockquote>${esc(e.words ?? '')}</blockquote><p class="question">${esc(e.saidIn ?? '')}</p><dl>${[
+    part('Expected', plain(e.expected)),
+    part('What happened', plain(e.happened), [e.firstSeen && `First seen ${wholeDay(e.firstSeen)}`, e.unnoticed > 0 && `Unnoticed for ${days(e.unnoticed)}`, e.found?.replace(/\.$/, '')].filter(Boolean).join('. ')),
+    part('Correction', plain(e.correction?.text), who(e.correction)),
+    part('Cause', plain(e.cause?.text), [e.causeStanding, who(e.cause)].filter(Boolean).join('. ')),
+    part('Corrective action', plain(e.corrective?.text), who(e.corrective)),
+    part('Preventive action', plain(e.preventive?.text), who(e.preventive)),
+    part('Proof needed', plain(e.proofNeeded), [e.review && `Review ${wholeDay(e.review)}`, e.eval && `Eval ${e.eval}`].filter(Boolean).join('. ')),
+    ...(e.proof ? [part('Proof', plain(e.proof))] : []),
+    part('Evidence', markdown(e.evidence)),
+    part('Log', markdown(e.log)),
+    ...(links ? [part('Records', links)] : []),
+  ].join('')}</dl></details>`;
+}
+
+function ncLog({ at, open, closed, repeats, oldest, byState, byArea }) {
+  const top = Math.max(1, ...byState.map(([, n]) => n), ...byArea.map(([, o, c]) => o + c));
+  const bar = (n, cls) => (n ? `<i class="${cls}" style="width:${(n / top) * 100}%"></i>` : '');
+  const states = byState.map(([s, n]) => `<div><span>${esc(s)}</span><span class="bar">${bar(n, s === 'Closed' ? 'kept' : 'hit')}</span><b>${n}</b></div>`).join('');
+  const areas = byArea.map(([a, o, c]) => `<div><span>${esc(a)}</span><span class="bar">${bar(o, 'hit')}${bar(c, 'kept')}</span><b>${o + c}</b></div>`).join('');
+  const tiles = [['Open', open.length], ['Closed on proof', closed.length], ['Repeats', repeats], ['Oldest open', open.length ? days(oldest) : 'none']].map(([label, v]) => `<div><span>${label}</span><strong>${v}</strong></div>`).join('');
+  return `<p class="when">Log read ${esc(String(at).slice(0, 16).replace('T', ' '))} UTC</p>${open.length ? open.map(ncEntry).join('') : '<p class="empty">Nothing open</p>'}<div class="nc-counts"><div class="tiles">${tiles}</div><div class="bars"><h3>By state</h3>${states}</div><div class="bars"><h3>By area</h3>${areas}</div></div><p class="legend"><span><i style="background:var(--s2)"></i>Open</span><span><i style="background:var(--s3)"></i>Closed</span><span>Press an entry to open it in full</span></p>${closed.length ? `<h3>Closed</h3>${closed.map(ncEntry).join('')}` : ''}`;
+}
+
+export const FORMS = { 'nc-log': ncLog, findings, doughnut, line, 'stacked-bar': stackedBar, 'dot-grid': dotGrid, 'heat-grid': heatGrid, scorecard, tiles, 'case-grid': caseGrid, 'agreement-matrix': agreement, 'status-map': statusMap, 'type-board': typeBoardForm, 'week-bars': weekBars, 'night-dots': nightDots };
 
 export function validateChart(spec) {
   const errs = [];
@@ -600,6 +684,31 @@ text.name{fill:var(--ink);font-size:13px;font-weight:500}
 .breaks code{font-size:12px;overflow-wrap:anywhere;color:var(--ink2)}
 .breaks .when{color:var(--ink2);white-space:nowrap}
 @container (max-width:760px){.band,.band.listed{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.band .name{grid-column:1/-1}.band .units{grid-column:1/-1}.band.listed .breaks{grid-column:1/-1}}
+#nonconformances{grid-column:1/-1}
+#nonconformances h3{font-size:15px;font-weight:800;margin:0 0 6px}
+.nc{border-top:1px solid var(--line)}
+.nc summary{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;cursor:pointer;list-style:none}
+.nc summary::-webkit-details-marker{display:none}
+.nc summary:focus-visible{outline:2px solid var(--s3);outline-offset:2px;border-radius:4px}
+.nc .no{font-weight:800;font-variant-numeric:tabular-nums}
+.nc .what strong{display:block;font-size:16px;font-weight:800;line-height:1.3}
+.nc .marks{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:13px;color:var(--ink2)}
+.nc .marks i{width:3px;height:3px;border-radius:50%;background:var(--s4)}
+.nc .marks b{font-weight:500}.nc .marks .hot{color:var(--s2);font-weight:800}
+.nc .state{font-size:13px;text-align:right}
+.nc .steps{display:flex;gap:3px;justify-content:flex-end;margin-top:4px}
+.nc .steps i{width:16px;height:5px;border-radius:2px;background:var(--line)}.nc .steps .on{background:var(--s3)}
+.nc blockquote{margin:4px 0 0;padding:12px 14px;background:var(--bg);border-radius:8px;font-size:16px;white-space:pre-line;overflow-wrap:anywhere}
+.nc dl{display:grid;gap:12px;margin:0 0 18px}
+.nc .part{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 14px}
+.nc dt{font-weight:800;font-size:13px}.nc dd{margin:0;overflow-wrap:anywhere}.nc dd small{display:block;margin-top:2px}
+.nc dd ul{margin:0;padding-left:18px}.nc dd p{margin:0 0 8px}
+.nc a{color:var(--s3)}.nc table{border-spacing:0;font-size:13px}.nc th,.nc td{padding:4px 12px 4px 0;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+.nc-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px;border-top:1px solid var(--line);padding-top:16px;margin-top:4px}
+.nc-counts .tiles{grid-template-columns:1fr 1fr}.nc-counts .tiles strong{font-size:22px}
+.bars>div{display:grid;grid-template-columns:118px minmax(0,1fr) 24px;gap:10px;align-items:center;font-size:13px;padding:2px 0}
+.bars .bar{display:flex;height:8px}.bars .bar i{height:8px;border-radius:2px}.bars b{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:600px){.nc summary{grid-template-columns:minmax(0,1fr) auto}.nc .what{grid-column:1/-1;grid-row:2}.nc .part{grid-template-columns:minmax(0,1fr)}}
 svg.map{min-width:400px}
 @media (max-width:600px){svg.wide text{font-size:24px}svg.wide text.alt{display:none}section{padding:14px}.spend{min-width:0;display:block;overflow-x:auto}.num{font-size:17px}h2{font-size:18px}}`;
 

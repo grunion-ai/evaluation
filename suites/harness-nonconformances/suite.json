@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "name": "harness-nonconformances",
+  "kind": "regression",
+  "metrics": [
+    { "name": "closed", "kind": "code", "scorer": "probe", "field": "closed", "direction": "up", "unit": "rate", "role": "target" }
+  ]
+}

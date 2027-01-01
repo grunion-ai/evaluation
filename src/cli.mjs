@@ -274,6 +274,7 @@ const commands = {
       connectorRuns: results('harness-connectors'),
       savesRuns: results('harness-saves'),
       escapeRuns: results('harness-escapes'),
+      nonconformanceRuns: results('harness-nonconformances'),
       workRows: results('harness-work').flatMap((r) => r.results),
       runs: { baseline: arm(flags.baseline), candidate: arm(flags.candidate) },
       pairs: flags.pairs ? readJsonl(flags.pairs) : [],

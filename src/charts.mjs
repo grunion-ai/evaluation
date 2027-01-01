@@ -703,7 +703,7 @@ text.name{fill:var(--ink);font-size:13px;font-weight:500}
 .nc .part{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 14px}
 .nc dt{font-weight:800;font-size:13px}.nc dd{margin:0;overflow-wrap:anywhere}.nc dd small{display:block;margin-top:2px}
 .nc dd ul{margin:0;padding-left:18px}.nc dd p{margin:0 0 8px}
-.nc a{color:var(--s3)}.nc table{border-spacing:0;font-size:13px}.nc th,.nc td{padding:4px 12px 4px 0;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+.nc a{color:var(--s3)}.nc table{border-spacing:0;font-size:13px;min-width:460px;overflow-wrap:normal}.nc th,.nc td{padding:4px 12px 4px 0;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 .nc-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px;border-top:1px solid var(--line);padding-top:16px;margin-top:4px}
 .nc-counts .tiles{grid-template-columns:1fr 1fr}.nc-counts .tiles strong{font-size:22px}
 .bars>div{display:grid;grid-template-columns:118px minmax(0,1fr) 24px;gap:10px;align-items:center;font-size:13px;padding:2px 0}
